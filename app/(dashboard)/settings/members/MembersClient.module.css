@@ -1,11 +1,24 @@
-/* Members Client Specific Styles */
+.membersList {
+  --member-actions-width: 20.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  container-type: inline-size;
+}
+
+.listHeader,
+.memberCard,
+.invitationCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(7rem, 13cqi, 10rem) clamp(6.5rem, 11cqi, 8.75rem) var(--member-actions-width);
+  gap: var(--space-4);
+  align-items: center;
+  box-sizing: border-box;
+  padding-inline: var(--space-5);
+}
 
 .listHeader {
-  display: grid;
-  grid-template-columns: 1fr 160px 140px 220px;
-  padding: 8px 20px;
-  gap: 16px;
-  align-items: center;
+  padding-block: var(--space-2);
   font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -13,47 +26,37 @@
   color: var(--text-muted);
   user-select: none;
   border: 1px solid transparent;
-  box-sizing: border-box;
+}
+
+.actionsHeading {
+  text-align: end;
 }
 
 .memberCard {
-  display: grid;
-  grid-template-columns: 1fr 160px 140px 220px;
-  align-items: center;
-  padding: 14px 20px;
+  padding-block: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-xl);
-  gap: 16px;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.2s, background-color 0.2s;
   box-shadow: var(--shadow-xs);
-  box-sizing: border-box;
 }
 
 .memberCard:hover {
   border-color: rgba(20, 184, 166, 0.4);
   background: var(--surface-hover);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
 }
 
 .invitationCard {
-  display: grid;
-  grid-template-columns: 1fr 160px 140px 220px;
-  align-items: center;
-  padding: 14px 20px;
+  padding-block: var(--space-3);
   background: var(--surface-hover);
   border: 1px dashed var(--border-light);
   border-radius: var(--radius-xl);
-  gap: 16px;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-sizing: border-box;
+  transition: border-color 0.2s, background-color 0.2s;
 }
 
 .invitationCard:hover {
   border-color: var(--warning);
   background: var(--surface);
-  transform: translateY(-1px);
 }
 
 .colMember {
@@ -123,41 +126,96 @@
 }
 
 .colActions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
-/* Tablet responsiveness (641px - 960px) */
-@media (max-width: 960px) and (min-width: 641px) {
-  .listHeader,
-  .memberCard,
-  .invitationCard {
-    grid-template-columns: 1fr 145px 125px 210px;
-    gap: 12px;
-    padding: 12px 16px;
-  }
+.colActions .actionButton {
+  grid-row: 1;
+  width: 100%;
+  min-width: 0;
+  height: var(--space-10);
+  padding: 0 var(--space-1);
+  gap: var(--space-1);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.2;
 }
 
-/* Mobile responsiveness (<= 640px) */
-@media (max-width: 640px) {
+.colActions .actionButton:not(:disabled):hover {
+  background: var(--surface-hover);
+  color: var(--text-main);
+  border-color: var(--border);
+  transform: none;
+}
+
+.colActions .actionButton:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.actionButton .actionIcon {
+  width: 1em;
+  overflow: hidden;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.colActions .primaryAction {
+  grid-column: 1;
+  color: var(--text-main);
+  background: var(--primary-light);
+  border-color: var(--primary-light);
+}
+
+.colActions .primaryAction:not(:disabled):hover {
+  background: var(--primary-light);
+  border-color: var(--primary);
+}
+
+.colActions .statusAction,
+.invitationCard .colActions .primaryAction {
+  grid-column: 2;
+}
+
+.colActions .dangerAction {
+  grid-column: 3;
+  color: var(--danger-text);
+}
+
+.colActions .dangerAction:not(:disabled):hover {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+}
+
+.selfLabel {
+  grid-column: 1 / -1;
+  text-align: end;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+@container (max-width: 46rem) {
   .listHeader {
     display: none;
   }
 
   .memberCard,
   .invitationCard {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-areas: 
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
       "member member"
       "role status"
       "actions actions";
-    gap: 10px;
-    padding: 14px 16px;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
   }
 
   .colMember {
@@ -173,9 +231,20 @@
     justify-content: flex-end;
   }
 
-  .colActions {
+  .colActions:not(:empty) {
     grid-area: actions;
-    padding-top: 8px;
+    padding-top: var(--space-2);
     border-top: 1px solid var(--border-light);
+  }
+
+  .colActions .actionButton {
+    min-height: calc(var(--space-10) + var(--space-1));
+  }
+}
+
+@container (max-width: 26rem) {
+  .colActions .actionButton {
+    flex-direction: column;
+    font-size: 0.75rem;
   }
 }

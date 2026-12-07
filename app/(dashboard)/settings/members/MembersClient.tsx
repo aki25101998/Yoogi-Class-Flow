@@ -433,13 +433,13 @@ export default function MembersClient({ initialMembers: members, initialInvitati
           ) : undefined}
         />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className={localStyles.membersList}>
           {/* List Column Header (desktop/tablet) */}
           <div className={localStyles.listHeader}>
             <div>Thành viên</div>
             <div>Vai trò</div>
             <div>Trạng thái</div>
-            <div style={{ textAlign: 'right' }}>Thao tác</div>
+            <div className={localStyles.actionsHeading}>Thao tác</div>
           </div>
 
           {/* Active Members */}
@@ -449,6 +449,7 @@ export default function MembersClient({ initialMembers: members, initialInvitati
             const initialLetter = memberName[0]?.toUpperCase() || 'U';
             const isSelf = m.id === currentUserId;
             const isOwner = m.role === 'owner';
+            const isSuspended = m.status === 'suspended';
 
             return (
               <div key={m.id} className={localStyles.memberCard}>
@@ -488,40 +489,52 @@ export default function MembersClient({ initialMembers: members, initialInvitati
 
                 {/* 3. Status Column */}
                 <div className={localStyles.colStatus}>
-                  <Badge variant={m.status === 'suspended' ? 'warning' : 'success'}>{m.status === 'suspended' ? 'Tạm ngưng' : 'Hoạt động'}</Badge>
+                  <Badge variant={isSuspended ? 'warning' : 'success'}>{isSuspended ? 'Tạm ngưng' : 'Hoạt động'}</Badge>
                 </div>
 
                 {/* 4. Actions Column */}
-                <div className={localStyles.colActions}>
+                <div className={localStyles.colActions} role="group" aria-label={`Thao tác cho ${memberName}`}>
                   {isAdminOrOwner && !isSelf && !(currentUserRole === 'admin' && isOwner) && (
                     <>
-                      {!isOwner && <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => handleMemberStatus(m.id, m.status === 'suspended')}>{m.status === 'suspended' ? 'Kích hoạt lại' : 'Tạm ngưng'}</Button>}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleOpenRoleModal(m)}
-                        disabled={loading}
-                        leftIcon={<span className="material-icons-round" style={{ fontSize: '15px' }}>edit</span>}
-                        style={{ borderRadius: 'var(--radius-full)' }}
-                      >
-                        Đổi vai trò
-                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
+                        className={`${localStyles.actionButton} ${localStyles.primaryAction}`}
+                        onClick={() => handleOpenRoleModal(m)}
+                        disabled={loading}
+                        leftIcon={<span className={`material-icons-round ${localStyles.actionIcon}`}>edit</span>}
+                      >
+                        Đổi vai trò
+                      </Button>
+                      {!isOwner && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className={`${localStyles.actionButton} ${localStyles.statusAction}`}
+                          disabled={loading}
+                          onClick={() => handleMemberStatus(m.id, isSuspended)}
+                          leftIcon={<span className={`material-icons-round ${localStyles.actionIcon}`}>{isSuspended ? 'play_arrow' : 'pause_circle_outline'}</span>}
+                        >
+                          {isSuspended ? 'Kích hoạt lại' : 'Tạm ngưng'}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={`${localStyles.actionButton} ${localStyles.dangerAction}`}
                         onClick={() => handleRemove(m.id)}
                         disabled={loading}
-                        leftIcon={<span className="material-icons-round" style={{ fontSize: '15px', color: 'var(--danger)' }}>delete</span>}
-                        style={{ color: 'var(--danger)', borderRadius: 'var(--radius-full)' }}
+                        leftIcon={<span className={`material-icons-round ${localStyles.actionIcon}`}>delete_outline</span>}
                       >
                         Xóa
                       </Button>
                     </>
                   )}
                   {isSelf && (
-                    <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                    <span className={localStyles.selfLabel}>
                       Tài khoản của bạn
                     </span>
                   )}
@@ -568,21 +581,32 @@ export default function MembersClient({ initialMembers: members, initialInvitati
               </div>
 
               {/* 4. Actions Column */}
-              <div className={localStyles.colActions}>
+              <div className={localStyles.colActions} role="group" aria-label={`Thao tác cho lời mời ${inv.email}`}>
                 {isAdminOrOwner && (
                   <>
-                  <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => copyInvitationLink(new URL(`/invite/${inv.id}`, window.location.origin).href)}>Sao chép</Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleRevoke(inv.id)}
-                    disabled={loading}
-                    leftIcon={<span className="material-icons-round" style={{ fontSize: '15px' }}>cancel</span>}
-                    style={{ color: 'var(--danger)', borderRadius: 'var(--radius-full)' }}
-                  >
-                    Thu hồi lời mời
-                  </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={`${localStyles.actionButton} ${localStyles.primaryAction}`}
+                      disabled={loading}
+                      onClick={() => copyInvitationLink(new URL(`/invite/${inv.id}`, window.location.origin).href)}
+                      leftIcon={<span className={`material-icons-round ${localStyles.actionIcon}`}>content_copy</span>}
+                    >
+                      Sao chép
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={`${localStyles.actionButton} ${localStyles.dangerAction}`}
+                      onClick={() => handleRevoke(inv.id)}
+                      disabled={loading}
+                      aria-label="Thu hồi lời mời"
+                      leftIcon={<span className={`material-icons-round ${localStyles.actionIcon}`}>cancel</span>}
+                    >
+                      Thu hồi
+                    </Button>
                   </>
                 )}
               </div>
