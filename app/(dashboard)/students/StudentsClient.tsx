@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useMemo } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState, useMemo, useDeferredValue } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { addStudentAction, updateStudentAction, deleteStudentAction, importStudentsBatchAction } from './actions';
-import { useStudents } from '@/hooks/useStudents';
+import { fetchAllStudents, useStudents } from '@/hooks/useStudents';
 import { useDashboardContext } from '../DashboardProvider';
 import dynamic from 'next/dynamic';
 const ImportModal = dynamic(() => import('@/app/components/excel/ImportModal').then(mod => mod.ImportModal), { ssr: false });
@@ -85,7 +85,6 @@ export default function StudentsClient() {
   const organizationId = context?.organization?.id;
   const currentUserRole = context?.membership?.role;
 
-  const { students, stats, availableClasses, availableBelts, availableVenues, isLoading } = useStudents(organizationId);
   const queryClient = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'suspended' | 'inactive'>('all');
@@ -93,9 +92,19 @@ export default function StudentsClient() {
   const [selectedVenueFilter, setSelectedVenueFilter] = useState('');
   const [selectedClassFilter, setSelectedClassFilter] = useState('');
   const [selectedBeltFilter, setSelectedBeltFilter] = useState('');
+  const search = useDeferredValue(searchTerm.trim());
+  const { students, filteredCount, stats, availableClasses, availableBelts, availableVenues, isLoading, error: listError,
+    refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useStudents(organizationId, {
+    status: activeTab, search, venueId: selectedVenueFilter, classId: selectedClassFilter, beltId: selectedBeltFilter,
+  });
 
   const [isAdding, setIsAdding] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const allStudentsQuery = {
+    queryKey: ['students', organizationId, 'full'],
+    queryFn: () => organizationId ? fetchAllStudents(organizationId) : Promise.resolve([]),
+  };
+  const allStudents = useQuery({ ...allStudentsQuery, enabled: showImport && !!organizationId });
   const [editingId, setEditingId] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({ 
@@ -215,50 +224,8 @@ export default function StudentsClient() {
   };
 
   // Status Counts
-  const totalCount = students.length;
-  const activeCount = useMemo(() => students.filter((s: any) => s.status === 'active').length, [students]);
-  const suspendedCount = useMemo(() => students.filter((s: any) => s.status === 'suspended').length, [students]);
-  const inactiveCount = useMemo(() => students.filter((s: any) => s.status === 'inactive').length, [students]);
-
-  // Filtered Students List
-  const filteredStudents = useMemo(() => {
-    return students.filter((student: any) => {
-      // 1. Tab Status Filter
-      if (activeTab !== 'all' && student.status !== activeTab) {
-        return false;
-      }
-
-      // 2. Search query filter (Name, Phone, Parent Name, Parent Phone)
-      if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase().trim();
-        const nameMatch = student.name?.toLowerCase().includes(query);
-        const phoneMatch = student.phone?.includes(query);
-        const parentNameMatch = student.parent_name?.toLowerCase().includes(query);
-        const parentPhoneMatch = student.parent_phone?.includes(query);
-        if (!nameMatch && !phoneMatch && !parentNameMatch && !parentPhoneMatch) {
-          return false;
-        }
-      }
-
-      // 3. Venue filter
-      if (selectedVenueFilter && student.venue_id !== selectedVenueFilter) {
-        return false;
-      }
-
-      // 4. Belt filter
-      if (selectedBeltFilter && student.current_belt_id !== selectedBeltFilter) {
-        return false;
-      }
-
-      // 5. Class filter
-      if (selectedClassFilter) {
-        const hasClass = student.class_students?.some((cs: any) => cs.class_id === selectedClassFilter);
-        if (!hasClass) return false;
-      }
-
-      return true;
-    });
-  }, [students, activeTab, searchTerm, selectedVenueFilter, selectedBeltFilter, selectedClassFilter]);
+  const { total: totalCount, active: activeCount, suspended: suspendedCount, inactive: inactiveCount } = stats;
+  const exportStudents = () => queryClient.fetchQuery(allStudentsQuery);
 
   // Classes filtered by venue for the modal
   const modalClasses = useMemo(() => {
@@ -273,13 +240,13 @@ export default function StudentsClient() {
         description="Quản lý danh sách võ sinh, theo dõi chuyên cần, phân lớp và hồ sơ đào tạo"
         primaryAction={isAdminOrOwner ? (
           <div className="flex gap-2">
-            <ExportButton data={students} definition={StudentsExportDef} />
+            <ExportButton loadData={exportStudents} disabled={!totalCount} definition={StudentsExportDef} />
             <Button 
               variant="outline" 
               onClick={() => setShowImport(true)}
               leftIcon={<span className="material-icons-round">upload_file</span>}
             >
-              Import Excel
+              Nhập Excel
             </Button>
             <Button 
               onClick={() => { resetForm(); setIsAdding(true); }}
@@ -289,19 +256,27 @@ export default function StudentsClient() {
             </Button>
           </div>
         ) : (
-          <ExportButton data={students} definition={StudentsExportDef} />
+          <ExportButton loadData={exportStudents} disabled={!totalCount} definition={StudentsExportDef} />
         )}
       />
 
-      {showImport && (
+      {showImport && allStudents.data && (
         <ImportModal
           isOpen={showImport}
           onClose={() => setShowImport(false)}
           definition={StudentsImportDef}
-          existingRecords={students}
-          onImport={importStudentsBatchAction}
+          existingRecords={allStudents.data}
+          onImport={async records => {
+            const result = await importStudentsBatchAction(records);
+            if (result.success) handleSuccess();
+            return result;
+          }}
         />
       )}
+      {showImport && !allStudents.data && (allStudents.error ? (
+        <EmptyState title="Không chuẩn bị được dữ liệu nhập Excel" description="Hãy thử tải lại danh sách học viên."
+          action={<Button onClick={() => allStudents.refetch()}>Thử lại</Button>} />
+      ) : <p role="status">Đang chuẩn bị danh sách đối chiếu Excel…</p>)}
 
       {/* OVERVIEW KPI GRID (4 CÂN ĐỐI) */}
       <div className={styles.overviewCard}>
@@ -515,7 +490,7 @@ export default function StudentsClient() {
           )}
 
           <div style={{ marginLeft: 'auto', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            Hiển thị <strong>{filteredStudents.length}</strong> / {students.length} học viên
+            Hiển thị <strong>{students.length}</strong> / {filteredCount} học viên phù hợp
           </div>
         </div>
       </div>
@@ -670,7 +645,9 @@ export default function StudentsClient() {
           <StudentCardSkeleton />
           <StudentCardSkeleton />
         </div>
-      ) : filteredStudents.length === 0 ? (
+      ) : listError && students.length === 0 ? (
+        <EmptyState title="Không tải được học viên" description="Hãy thử tải lại danh sách." action={<Button onClick={() => refetch()}>Thử lại</Button>} />
+      ) : students.length === 0 ? (
         <EmptyState 
           title="Không tìm thấy học viên nào" 
           description={searchTerm || selectedVenueFilter || selectedClassFilter || selectedBeltFilter 
@@ -687,7 +664,7 @@ export default function StudentsClient() {
         />
       ) : (
         <div className={styles.entityList}>
-          {filteredStudents.map((student: any) => {
+          {students.map((student: any) => {
             const activeClass = student.class_students && student.class_students.length > 0 ? student.class_students[0] : null;
             const currentClassName = activeClass ? activeClass.venue_classes?.name : null;
             const currentVenueName = activeClass 
@@ -854,6 +831,8 @@ export default function StudentsClient() {
           })}
         </div>
       )}
+      {hasNextPage && <Button variant="outline" isLoading={isFetchingNextPage} onClick={() => fetchNextPage()}>Xem thêm học viên</Button>}
+      {listError && students.length > 0 && <p role="alert" className="text-danger">Không tải được trang tiếp theo. Hãy thử lại.</p>}
     </div>
   );
 }

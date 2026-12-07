@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { saveAttendanceAction } from './actions';
-import { useAttendance, AttendanceSessionInfo } from '@/hooks/useAttendance';
+import { useAttendance, type AttendanceSessionInfo } from '@/hooks/useAttendance';
 import { useDashboardContext } from '../DashboardProvider';
 import { getBusinessDateString } from '@/utils/date';
+import { findAttendanceSession, getAttendanceSessionKey } from '@/utils/attendance-navigation';
+import { hasWorkspacePermission } from '@/utils/auth/workspace-permissions';
 import dynamic from 'next/dynamic';
 const ExportButton = dynamic(() => import('@/app/components/excel/ExportButton').then(mod => mod.ExportButton), { ssr: false });
 import { AttendanceExportDef } from '@/services/excel/definitions/attendance.def';
@@ -21,124 +23,103 @@ import { Table, Thead, Tbody, Tr, Th, Td } from '@/app/components/ui/Table';
 import styles from '@/app/styles/page-standard.module.css';
 
 export default function AttendanceClient() {
+  const searchParams = useSearchParams();
+  const target = {
+    sessionId: searchParams.get('sessionId'),
+    scheduleId: searchParams.get('scheduleId'),
+    classId: searchParams.get('classId'),
+  };
+  const date = searchParams.get('date');
+  return <AttendanceForm key={searchParams.toString()} initialDate={date} target={target} />;
+}
+
+type AttendanceRecord = AttendanceSessionInfo['attendanceRecords'][number];
+
+function AttendanceForm({ initialDate, target }: {
+  initialDate: string | null;
+  target: { sessionId: string | null; scheduleId: string | null; classId: string | null };
+}) {
   const { context } = useDashboardContext();
   const organizationId = context?.organization?.id;
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
-
-  const urlDate = searchParams.get('date');
-  const urlSessionId = searchParams.get('sessionId');
-  const urlClassId = searchParams.get('classId');
-
-  const role = context?.membership?.role;
-  const isAdminOrOwner = role === 'admin' || role === 'owner';
-  const coachId = isAdminOrOwner ? undefined : context?.coach?.id;
-
-  const [selectedDate, setSelectedDate] = useState(urlDate || getBusinessDateString());
-  const [selectedSessionIdx, setSelectedSessionIdx] = useState<number | ''>('');
-  
-  const { sessions, isLoading: isFetching } = useAttendance(organizationId, selectedDate, coachId);
-  const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
+  const canManageAttendance = hasWorkspacePermission(context, 'manage_attendance');
+  const coachId = canManageAttendance ? undefined : context?.coach?.id;
+  const [selectedDate, setSelectedDate] = useState(() => initialDate ?? getBusinessDateString());
+  const [useLinkedTarget, setUseLinkedTarget] = useState(true);
+  const [sessionKey, setSessionKey] = useState<string | null>(null);
+  const { sessions, isLoading: isFetching, error: queryError, refetch } = useAttendance(
+    canManageAttendance || coachId ? organizationId : undefined, selectedDate, coachId,
+  );
+  const [draft, setDraft] = useState<{ sessionKey: string; records: AttendanceRecord[] }>();
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const selectedSession: AttendanceSessionInfo | undefined = typeof selectedSessionIdx === 'number' ? sessions[selectedSessionIdx] : undefined;
+  const selectedSession = sessionKey === null
+    ? findAttendanceSession(sessions, useLinkedTarget ? target : {}, !!coachId)
+    : sessions.find(session => getAttendanceSessionKey(session) === sessionKey);
+  const hasExactTarget = useLinkedTarget && !!(target.sessionId || target.scheduleId) && sessionKey === null;
+  const selectedKey = selectedSession ? getAttendanceSessionKey(selectedSession) : '';
+  const existing = new Map(selectedSession?.attendanceRecords.map(record => [record.student_id, record]));
+  const draftByStudent = new Map(draft?.sessionKey === selectedKey ? draft.records.map(record => [record.student_id, record]) : undefined);
+  const attendanceRecords = selectedSession?.students.map(student => (
+    draftByStudent.get(student.student_id) ?? existing.get(student.student_id)
+    ?? { student_id: student.student_id, status: 'pending', note: '' }
+  )) ?? [];
+  const canEdit = selectedSession?.canEdit === true;
+  const hasUnmarked = attendanceRecords.some(record => record.status === 'pending');
 
-  useEffect(() => {
-    setSelectedSessionIdx('');
-  }, [selectedDate, sessions.length]);
+  function resetSelectionFeedback() {
+    setDraft(undefined);
+    setError('');
+    setSuccess('');
+  }
 
-  // Auto-select session if sessionId or classId is passed in URL query, or if coach has only 1 session
-  useEffect(() => {
-    if (sessions.length > 0 && selectedSessionIdx === '') {
-      if (urlSessionId) {
-        const idx = sessions.findIndex(s => s.sessionId === urlSessionId);
-        if (idx !== -1) {
-          setSelectedSessionIdx(idx);
-          return;
-        }
-      }
-      if (urlClassId) {
-        const idx = sessions.findIndex(s => s.classId === urlClassId);
-        if (idx !== -1) {
-          setSelectedSessionIdx(idx);
-          return;
-        }
-      }
-      if (coachId && sessions.length === 1) {
-        setSelectedSessionIdx(0);
-      }
-    }
-  }, [sessions, urlSessionId, urlClassId, coachId, selectedSessionIdx]);
-
-  useEffect(() => {
-    if (!selectedSession) {
-      setAttendanceRecords([]);
-      return;
-    }
-    
-    if (selectedSession.attendanceRecords && selectedSession.attendanceRecords.length > 0) {
-      // If we have DB records, use them but ensure all students in class are represented
-      // so if a student enrolled after the attendance was taken, they show up as 'pending'
-      const existingMap = new Map(selectedSession.attendanceRecords.map(r => [r.student_id, r]));
-      
-      const mergedRecords = selectedSession.students.map(s => {
-        const existing = existingMap.get(s.student_id);
-        return existing || {
-          student_id: s.student_id,
-          status: 'pending',
-          note: ''
-        };
-      });
-      setAttendanceRecords(mergedRecords);
-    } else {
-      // Default to all pending
-      const defaultRecords = selectedSession.students.map(s => ({
-        student_id: s.student_id,
-        status: 'pending',
-        note: ''
-      }));
-      setAttendanceRecords(defaultRecords);
-    }
-  }, [selectedSession]);
+  function editRecords(records: AttendanceRecord[]) {
+    setSessionKey(selectedKey);
+    setDraft({ sessionKey: selectedKey, records });
+    setSuccess('');
+  }
 
   const handleStatusChange = (studentId: string, status: string) => {
-    setAttendanceRecords(prev => prev.map(r => r.student_id === studentId ? { ...r, status } : r));
+    editRecords(attendanceRecords.map(r => r.student_id === studentId ? { ...r, status } : r));
   };
 
   const handleNoteChange = (studentId: string, note: string) => {
-    setAttendanceRecords(prev => prev.map(r => r.student_id === studentId ? { ...r, note } : r));
+    editRecords(attendanceRecords.map(r => r.student_id === studentId ? { ...r, note } : r));
   };
 
   const handleMarkAllPresent = () => {
-    setAttendanceRecords(prev => prev.map(r => r.status === 'pending' ? { ...r, status: 'present' } : r));
+    editRecords(attendanceRecords.map(r => r.status === 'pending' ? { ...r, status: 'present' } : r));
   };
 
   const handleSave = async () => {
     setError('');
     setSuccess('');
-    if (!selectedSession || !selectedDate) return;
-    
+    if (!selectedSession?.sessionId || !selectedDate || !canEdit || hasUnmarked) return;
     setLoading(true);
-    const res = await saveAttendanceAction(
-      selectedSession.sessionId as string,
-      attendanceRecords
-    );
-    setLoading(false);
-    
-    if (res.success) {
-      setSuccess('Đã lưu điểm danh!');
-      setTimeout(() => setSuccess(''), 3000);
-      queryClient.invalidateQueries({ queryKey: ['attendanceData', organizationId, selectedDate] });
-      queryClient.invalidateQueries({ queryKey: ['todaySessions'] }); // also invalidate dashboard
-    } else {
-      setError(res.error || 'Lỗi khi lưu điểm danh');
+    try {
+      const res = await saveAttendanceAction(selectedSession.sessionId, attendanceRecords);
+      if (!res.success) {
+        setError(res.error || 'Không lưu được điểm danh. Vui lòng thử lại.');
+        return;
+      }
+      queryClient.setQueryData<AttendanceSessionInfo[]>(['attendanceData', organizationId, selectedDate, coachId], previous => (
+        previous?.map(session => session.sessionId === selectedSession.sessionId ? { ...session, attendanceRecords } : session)
+      ));
+      setDraft(undefined);
+      setSuccess('Đã lưu điểm danh.');
+      void queryClient.invalidateQueries({ queryKey: ['attendanceData', organizationId, selectedDate] });
+      void queryClient.invalidateQueries({ queryKey: ['todaySessions', organizationId] });
+    } catch {
+      setError('Kết nối bị gián đoạn. Hãy thử lưu lại để xác nhận điểm danh.');
+    } finally {
+      setLoading(false);
     }
   };
 
   const exportData = selectedSession ? attendanceRecords.map(r => {
-    const student = selectedSession.students.find((s:any) => s.student_id === r.student_id);
+    const student = selectedSession.students.find(s => s.student_id === r.student_id);
     return {
       studentName: student?.name || '',
       className: selectedSession.className,
@@ -151,7 +132,7 @@ export default function AttendanceClient() {
   return (
     <div className="flex-col gap-6">
       <PageHeader 
-        title="Điểm danh" 
+        title="Điểm danh học viên"
         description="Quản lý điểm danh hàng ngày của các lớp học"
         primaryAction={
           <ExportButton data={exportData} definition={AttendanceExportDef} disabled={!selectedSession || attendanceRecords.length === 0} />
@@ -170,19 +151,29 @@ export default function AttendanceClient() {
                 label="Ngày"
                 type="date" 
                 value={selectedDate} 
-                onChange={e => setSelectedDate(e.target.value)} 
+                disabled={loading}
+                onChange={e => {
+                  setSelectedDate(e.target.value);
+                  setUseLinkedTarget(false);
+                  setSessionKey(null);
+                  resetSelectionFeedback();
+                }}
               />
             </div>
             <div className="flex-1 w-full">
               <Select 
                 label="Ca học"
-                value={selectedSessionIdx} 
-                onChange={e => setSelectedSessionIdx(e.target.value === '' ? '' : Number(e.target.value))}
+                value={selectedKey}
+                disabled={loading || !!queryError}
+                onChange={e => {
+                  setSessionKey(e.target.value);
+                  resetSelectionFeedback();
+                }}
                 options={[
                   { value: '', label: '-- Chọn ca học --' },
-                  ...sessions.map((s, idx) => ({ 
-                    value: String(idx), 
-                    label: `${s.className} (${s.startTime || '??'}-${s.endTime || '??'}) ${s.status === 'cancelled' ? '[Đã hủy]' : ''}` 
+                  ...sessions.map(s => ({
+                    value: getAttendanceSessionKey(s),
+                    label: [s.className, `${s.startTime.slice(0, 5)}–${s.endTime.slice(0, 5)}`, s.venueName, s.status === 'cancelled' && 'Đã hủy'].filter(Boolean).join(' · '),
                   }))
                 ]}
               />
@@ -191,18 +182,23 @@ export default function AttendanceClient() {
         </Card>
       )}
 
-      {error && <div className="text-danger text-sm font-medium">{error}</div>}
-      {success && <div className="text-success text-sm font-medium">{success}</div>}
+      {error && <div role="alert" className="text-danger text-sm font-medium">{error}</div>}
+      {success && <div role="status" className="text-success text-sm font-medium">{success}</div>}
 
-      {selectedSession ? (
+      {queryError ? (
+        <EmptyState title="Không tải được ca học" description="Hãy thử tải lại danh sách." action={<Button onClick={() => refetch()}>Thử lại</Button>} />
+      ) : selectedSession ? (
         <div className={styles.listContainer}>
           <div className={styles.sectionHeader}>
-            <h3 className={styles.sectionTitle}>Danh sách học viên ({selectedSession.students.length})</h3>
+            <div>
+              <h3 className={styles.sectionTitle}>{selectedSession.className} · {selectedSession.startTime.slice(0, 5)}–{selectedSession.endTime.slice(0, 5)}</h3>
+              <p className="text-secondary text-sm">{[selectedSession.venueName, `${selectedSession.students.length} học viên`].filter(Boolean).join(' · ')}</p>
+            </div>
             <Button 
               variant="outline" 
               size="sm"
               onClick={handleMarkAllPresent}
-              disabled={selectedSession.students.length === 0}
+              disabled={loading || !canEdit || !hasUnmarked}
               leftIcon={<span className="material-icons-round">done_all</span>}
             >
               Tất cả có mặt
@@ -226,7 +222,7 @@ export default function AttendanceClient() {
                     </Td>
                   </Tr>
                 ) : (
-                  selectedSession.students.map((student: any) => {
+                  selectedSession.students.map(student => {
                     const record = attendanceRecords.find(r => r.student_id === student.student_id);
                     if (!record) return null;
                     
@@ -236,6 +232,7 @@ export default function AttendanceClient() {
                         <Td>
                           <Select 
                             value={record.status} 
+                            disabled={loading || !canEdit}
                             onChange={(e) => handleStatusChange(student.student_id, e.target.value)}
                             options={[
                               { value: 'pending', label: 'Chưa điểm danh' },
@@ -251,6 +248,7 @@ export default function AttendanceClient() {
                             type="text" 
                             placeholder="Ghi chú..." 
                             value={record.note} 
+                            disabled={loading || !canEdit}
                             onChange={(e) => handleNoteChange(student.student_id, e.target.value)}
                           />
                         </Td>
@@ -262,20 +260,20 @@ export default function AttendanceClient() {
             </Table>
           </div>
           <div className="p-4 bg-surface-hover border-t border-light flex justify-between items-center">
-            {!selectedSession.sessionId && (
+            {!canEdit && (
               <span className="text-sm text-warning font-medium flex items-center gap-1">
                 <span className="material-icons-round text-warning text-base">info</span>
-                Bạn cần báo cáo Check-in hoặc Chọn trạng thái cho ca học trước khi điểm danh.
+                {['cancelled', 'approved', 'paid', 'rejected'].includes(selectedSession.status) ? 'Ca này đã khóa điểm danh.' : 'Ghi giờ vào hoặc nhờ quản lý mở ca để điểm danh.'}
               </span>
             )}
-            <div className={!selectedSession.sessionId ? "" : "ml-auto"}>
+            {canEdit && hasUnmarked && <p className="text-sm text-secondary">Chọn trạng thái từng học viên hoặc bấm “Tất cả có mặt”.</p>}
+            <div className={canEdit ? "ml-auto" : ""}>
               <Button 
                 onClick={handleSave} 
-                disabled={!selectedSession.sessionId || selectedSession.students.length === 0 || loading || selectedSession.status === 'cancelled'} 
+                disabled={!canEdit || hasUnmarked || selectedSession.students.length === 0 || loading}
                 isLoading={loading}
                 variant="primary"
                 leftIcon={<span className="material-icons-round">save</span>}
-                title={!selectedSession.sessionId ? "Bạn cần Check-in ca học này trước khi điểm danh" : ""}
               >
                 Lưu Điểm Danh
               </Button>
@@ -283,10 +281,10 @@ export default function AttendanceClient() {
           </div>
         </Card>
         </div>
-      ) : (
+      ) : !isFetching && (
         <EmptyState 
-          title="Chưa chọn ca học" 
-          description="Vui lòng chọn ngày và ca học để tiến hành điểm danh." 
+          title={hasExactTarget ? 'Không tìm thấy ca đã chọn' : 'Chưa chọn ca học'}
+          description={hasExactTarget ? 'Ca có thể đã đổi hoặc bạn chưa được phân công. Hãy kiểm tra ngày, lớp và giờ trước khi chọn lại.' : 'Chọn ngày và ca học để điểm danh.'}
           icon="event_available"
         />
       )}

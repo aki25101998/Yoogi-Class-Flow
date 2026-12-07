@@ -39,6 +39,12 @@ export function parseBusinessDate(dateString: string, timezone: string = DEFAULT
   return new Date(`${dateString}T00:00:00`);
 }
 
+export function addBusinessDays(date: string, days: number): string {
+  const calendarDay = new Date(`${date}T00:00:00Z`);
+  calendarDay.setUTCDate(calendarDay.getUTCDate() + days);
+  return calendarDay.toISOString().slice(0, 10);
+}
+
 /**
  * Formats a Date object or string into HH:MM according to the business timezone.
  */
@@ -72,7 +78,7 @@ export function calculateDuration(start?: string, end?: string): string {
   const [sh, sm] = (start || '').split(':').map(Number);
   const [eh, em] = (end || '').split(':').map(Number);
   if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return '';
-  const diffMinutes = (eh * 60 + em) - (sh * 60 + sm);
+  const diffMinutes = ((eh * 60 + em) - (sh * 60 + sm) + 1440) % 1440;
   if (diffMinutes <= 0) return '';
   if (diffMinutes < 60) return `${diffMinutes} phút`;
   const hours = Math.floor(diffMinutes / 60);

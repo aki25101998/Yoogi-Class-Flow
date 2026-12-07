@@ -14,6 +14,7 @@ export interface Organization {
   bank_account_number?: string | null;
   bank_account_name?: string | null;
   bank_name?: string | null;
+  payroll_cutover_month?: string | null;
   created_at: string;
   updated_at: string;
 }

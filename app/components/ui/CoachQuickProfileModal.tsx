@@ -5,11 +5,10 @@ import { useRouter } from 'next/navigation';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { Badge } from './Badge';
-import { Input, Select } from './Input';
+import { Input } from './Input';
 import { useCoachQuickProfile } from '@/hooks/useCoachQuickProfile';
 import { useDashboardContext } from '@/app/(dashboard)/DashboardProvider';
 import { updateCoachFullProfileAction, uploadAdminCoachAvatarAction } from '@/app/(dashboard)/coaches/actions';
-import { OrganizationRole } from '@/types/organization';
 import { useQueryClient } from '@tanstack/react-query';
 import styles from './CoachQuickProfileModal.module.css';
 
@@ -50,8 +49,6 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
     email: '',
     phone: '',
     cccd: '',
-    role: 'assistant_coach' as OrganizationRole,
-    status: 'active',
     photo_url: ''
   });
   const [errorMsg, setErrorMsg] = useState('');
@@ -71,8 +68,6 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
         email: data.coach.email !== '-' ? data.coach.email : '',
         phone: data.coach.phone !== '-' ? data.coach.phone : '',
         cccd: data.coach.cccd !== '-' ? data.coach.cccd : '',
-        role: (data.coach.role as OrganizationRole) || 'assistant_coach',
-        status: data.coach.status || 'active',
         photo_url: data.coach.avatarUrl || ''
       });
       setAvatarPreview(data.coach.avatarUrl || null);
@@ -154,8 +149,6 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
           email: formData.email,
           phone: formData.phone,
           cccd: formData.cccd,
-          role: formData.role,
-          status: formData.status,
           photo_url: finalPhotoUrl
         });
 
@@ -191,8 +184,6 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
         email: data.coach.email !== '-' ? data.coach.email : '',
         phone: data.coach.phone !== '-' ? data.coach.phone : '',
         cccd: data.coach.cccd !== '-' ? data.coach.cccd : '',
-        role: (data.coach.role as OrganizationRole) || 'assistant_coach',
-        status: data.coach.status || 'active',
         photo_url: data.coach.avatarUrl || ''
       });
     }
@@ -216,8 +207,8 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
       );
     }
 
-    const currentStatus = editMode ? formData.status : data.coach.status;
-    const currentRole = editMode ? formData.role : data.coach.role;
+    const currentStatus = data.coach.status;
+    const currentRole = data.coach.role;
     
     // Determine status class
     let statusClass = styles.statusInactive;
@@ -369,39 +360,6 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
             </div>
           )}
         </div>
-
-        {/* 3. ADMIN INFO (Edit Mode Only) */}
-        {editMode && isAdminOrOwner && (
-          <div className={styles.section}>
-            <div className={styles.sectionHeader}>
-              <h4 className={styles.sectionTitle}>Thông tin quản trị</h4>
-              <div className={styles.sectionDivider}></div>
-            </div>
-            <div className={styles.infoGrid}>
-              <Select
-                label="Vai trò"
-                value={formData.role}
-                onChange={(e) => setFormData({ ...formData, role: e.target.value as OrganizationRole })}
-                options={[
-                  { value: 'assistant_coach', label: 'HLV phụ' },
-                  { value: 'head_coach', label: 'HLV trưởng' },
-                  ...(currentUserRole === 'owner' ? [{ value: 'admin', label: 'Quản trị viên' }] : [])
-                ]}
-                disabled={data.coach.role === 'owner' && currentUserRole !== 'owner'}
-              />
-              <Select
-                label="Trạng thái hệ thống"
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                options={[
-                  { value: 'active', label: 'Đang hoạt động' },
-                  { value: 'suspended', label: 'Đã tạm ngưng' }
-                ]}
-                disabled={data.coach.role === 'owner'}
-              />
-            </div>
-          </div>
-        )}
 
         {/* 4. ASSIGNED CLASSES */}
         {!editMode && (

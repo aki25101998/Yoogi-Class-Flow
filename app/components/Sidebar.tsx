@@ -6,37 +6,29 @@ import { usePathname } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { useDashboardContext } from "@/app/(dashboard)/DashboardProvider";
 import { useQueryClient } from "@tanstack/react-query";
-import { prefetchRouteData } from "@/utils/prefetch";
 import { switchWorkspace } from "@/app/actions/workspace.actions";
+import { getSettingsLinks } from '@/utils/auth/settings-navigation';
+import { hasWorkspacePermission } from '@/utils/auth/workspace-permissions';
 
 const ADMIN_NAV = [
-  { section: 'TỔNG QUAN', items: [
-    { icon: 'dashboard', label: 'Dashboard', route: '/dashboard', permission: null }
-  ]},
   { section: 'VẬN HÀNH', items: [
     { icon: 'people', label: 'Huấn luyện viên', route: '/coaches', permission: 'manage_coaches' },
     { icon: 'groups', label: 'Học viên', route: '/students', permission: 'manage_students' },
-    { icon: 'school', label: 'Quản lý Đào tạo', route: '/training', permission: 'manage_venues' },
+    { icon: 'school', label: 'Cơ sở và lớp học', route: '/training', permission: 'manage_venues' },
     { icon: 'calendar_month', label: 'Lịch dạy', submenus: [
         { label: 'Lịch', route: '/schedule', permission: 'manage_schedule' },
-        { label: 'Điểm danh', route: '/attendance', permission: 'manage_attendance' }
+        { label: 'Điểm danh học viên', route: '/attendance', permission: 'manage_attendance' },
+        { label: 'Ca dạy và công HLV', route: '/coach-attendance', permission: ['manage_attendance', 'manage_schedule'] }
     ]}
   ]},
   { section: 'TÀI CHÍNH', items: [
-    { icon: 'payments', label: 'Bảng lương', route: '/payroll', permission: 'view_payroll' },
+    { icon: 'payments', label: 'Bảng lương', submenus: [
+        { label: 'Kỳ lương HLV', route: '/payroll/periods', permission: ['view_payroll', 'manage_payroll', 'pay_payroll'] },
+        { label: 'Bảng lương theo ca', route: '/payroll', permission: 'view_payroll', exact: true },
+    ] },
     { icon: 'receipt_long', label: 'Tài chính', submenus: [
         { label: 'Học phí', route: '/tuition', permission: 'manage_tuition' },
         { label: 'Sổ quỹ', route: '/finance', permission: 'manage_finance' }
-    ]}
-  ]},
-  { section: 'HỆ THỐNG', items: [
-    { icon: 'settings', label: 'Cài đặt', submenus: [
-        { label: 'Thông tin trung tâm', route: '/settings', permission: 'manage_settings', exact: true },
-        { label: 'Thành viên', route: '/settings/members', permission: 'manage_members' },
-        { label: 'Vai trò & Phân quyền', route: '/settings/roles', permission: 'manage_settings' },
-        { label: 'Danh mục Thu - Chi', route: '/settings/finance-categories', permission: 'manage_settings' },
-        { label: 'Cấp đai', route: '/settings/belts', permission: 'manage_settings' },
-        { label: 'Lịch sử phiên bản', route: '/settings/version-history', permission: 'manage_settings' }
     ]}
   ]}
 ];
@@ -44,10 +36,7 @@ const ADMIN_NAV = [
 const COACH_NAV = [
   { section: 'Cá nhân', items: [
     { icon: 'calendar_month', label: 'Lịch của tôi', route: '/my-schedule' },
-    { icon: 'fingerprint', label: 'Check-in', route: '/my-checkin' },
-    { icon: 'how_to_reg', label: 'Điểm danh học viên', route: '/attendance' },
-    { icon: 'history', label: 'Lịch sử buổi dạy', route: '/my-attendance' },
-    { icon: 'local_activity', label: 'Hoạt động', route: '/my-earnings' }
+    { icon: 'local_activity', label: 'Thu nhập', route: '/my-earnings' }
   ]}
 ];
 
@@ -56,7 +45,7 @@ interface SidebarProps {
   setIsSidebarOpen: (isOpen: boolean) => void;
 }
 
-function NavItemComponent({ item, pathname, checkIsActive, setIsSidebarOpen, prefetch, hasPermission }: any) {
+function NavItemComponent({ item, pathname, checkIsActive, setIsSidebarOpen, hasPermission }: any) {
   const hasSub = !!item.submenus;
   const isAnySubActive = hasSub && item.submenus.some((sub: any) => checkIsActive(sub.route, sub.exact));
   const isActive = hasSub ? isAnySubActive : checkIsActive(item.route, item.exact);
@@ -75,17 +64,19 @@ function NavItemComponent({ item, pathname, checkIsActive, setIsSidebarOpen, pre
     
     return (
       <div className="nav-item-group" style={{ marginBottom: '2px' }}>
-        <div 
+        <button
+          type="button"
           className={`nav-item ${isAnySubActive ? 'active' : ''}`}
           onClick={() => setIsOpen(!isOpen)}
-          style={{ cursor: 'pointer', marginBottom: 0 }}
+          aria-expanded={isOpen}
+          style={{ cursor: 'pointer', marginBottom: 0, width: '100%', border: 'none', fontFamily: 'inherit' }}
         >
           <span className="material-icons-round">{item.icon}</span>
           <span style={{ flex: 1, textAlign: 'left' }}>{item.label}</span>
           <span className="material-icons-round" style={{ fontSize: '18px', transition: 'transform 0.2s', transform: isOpen ? 'rotate(180deg)' : 'none' }}>
             expand_more
           </span>
-        </div>
+        </button>
         {isOpen && (
           <div className="submenu" style={{ paddingLeft: '32px', marginTop: '2px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
             {visibleSubs.map((sub: any, idx: number) => {
@@ -94,10 +85,10 @@ function NavItemComponent({ item, pathname, checkIsActive, setIsSidebarOpen, pre
                 <Link
                   key={idx}
                   href={sub.route}
-                  prefetch={true}
+                  prefetch={false}
                   className="submenu-item"
                   onClick={() => setIsSidebarOpen(false)}
-                  onMouseEnter={() => prefetch(sub.route)}
+                  aria-current={isSubActive ? 'page' : undefined}
                   style={{
                     display: 'block',
                     padding: '8px 14px',
@@ -134,10 +125,10 @@ function NavItemComponent({ item, pathname, checkIsActive, setIsSidebarOpen, pre
   return (
     <Link 
       href={item.route} 
-      prefetch={true}
+      prefetch={false}
       className={`nav-item ${isActive ? 'active' : ''}`}
       onClick={() => setIsSidebarOpen(false)}
-      onMouseEnter={() => prefetch(item.route)}
+      aria-current={isActive ? 'page' : undefined}
     >
       <span className="material-icons-round">{item.icon}</span>
       <span>{item.label}</span>
@@ -176,11 +167,12 @@ export default function Sidebar({ isSidebarOpen, setIsSidebarOpen }: SidebarProp
   
   const role = context?.membership?.role || userData?.role;
   const isAdminOrOwner = role === 'admin' || role === 'owner';
+  const managesOperations = hasWorkspacePermission(context, 'manage_schedule') || hasWorkspacePermission(context, 'manage_attendance');
+  const settingsLink = getSettingsLinks(context)[0];
+  const payrollCutover = context?.organization?.payroll_cutover_month;
   
-  const hasPermission = (perm: string) => {
-    if (isAdminOrOwner) return true;
-    const permissions = context?.permissions || userData?.permissions || [];
-    return permissions.includes(perm);
+  const hasPermission = (perm: string | string[]) => {
+    return (Array.isArray(perm) ? perm : [perm]).some(permission => hasWorkspacePermission(context, permission));
   };
 
   const checkIsActive = (route?: string, exact = false) => {
@@ -189,38 +181,28 @@ export default function Sidebar({ isSidebarOpen, setIsSidebarOpen }: SidebarProp
       return pathname === route;
     }
     if (pathname === route) return true;
-    if (route === '/dashboard') return false;
-    if (route === '/settings') {
-      return pathname === '/settings';
-    }
+    if (route === '/dashboard') return !managesOperations && ['/my-checkin', '/my-attendance', '/attendance'].includes(pathname);
+    if (route.startsWith('/settings')) return pathname === '/settings' || pathname.startsWith('/settings/');
     if (route === '/schedule') {
       return pathname === '/schedule';
     }
     return pathname.startsWith(`${route}/`);
   };
 
-  const prefetch = (route: string) => {
-    prefetchRouteData(queryClient, route, context?.organization?.id, isAdminOrOwner, context?.coach?.id);
-  };
-
-  // Silently warm common route caches during idle time after initial dashboard load
-  useEffect(() => {
-    if (!context?.organization?.id) return;
-    const orgId = context.organization.id;
-    const coachId = context?.coach?.id;
-    const timer = setTimeout(() => {
-      const keyRoutes = ['/coaches', '/training', '/students', '/schedule', '/tuition', '/finance'];
-      keyRoutes.forEach((route) => {
-        prefetchRouteData(queryClient, route, orgId, isAdminOrOwner, coachId);
-      });
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [context?.organization?.id, context?.coach?.id, isAdminOrOwner, queryClient]);
-
   const navSections = [
-    ADMIN_NAV[0],
+    { section: 'TỔNG QUAN', items: [
+      { icon: 'dashboard', label: managesOperations ? 'Vận hành hôm nay' : 'Hôm nay', route: '/dashboard' },
+      ...(managesOperations && context?.coach?.id && !isAdminOrOwner
+        ? [{ icon: 'fingerprint', label: 'Chấm công cá nhân', route: '/my-checkin' }] : []),
+    ] },
     ...(isAdminOrOwner ? [] : COACH_NAV),
-    ...ADMIN_NAV.slice(1)
+    ...ADMIN_NAV.map(section => ({
+      ...section,
+      items: section.items.map(item => item.label === 'Bảng lương' && item.submenus && payrollCutover ? {
+        ...item, submenus: item.submenus.filter(sub => sub.route !== '/payroll'),
+      } : item),
+    })),
+    ...(settingsLink ? [{ section: 'HỆ THỐNG', items: [{ icon: 'settings', label: 'Cài đặt', route: settingsLink.route }] }] : []),
   ];
 
   const handleLogout = async () => {
@@ -238,7 +220,7 @@ export default function Sidebar({ isSidebarOpen, setIsSidebarOpen }: SidebarProp
 
   const isFounder = (user?.email?.toLowerCase() === 'aki251098@gmail.com') || (context?.profile?.email?.toLowerCase() === 'aki251098@gmail.com');
   const multiWorkspace = context?.allMemberships && context.allMemberships.length > 1;
-  const canSwitchWorkspace = Boolean(multiWorkspace || isFounder);
+  const canSwitchWorkspace = Boolean(multiWorkspace);
 
   return (
     <>
@@ -247,7 +229,7 @@ export default function Sidebar({ isSidebarOpen, setIsSidebarOpen }: SidebarProp
         onClick={() => setIsSidebarOpen(false)}
       ></div>
 
-      <nav className={`sidebar ${isSidebarOpen ? 'open' : ''}`}>
+      <nav id="workspace-navigation" aria-label="Điều hướng chính" className={`sidebar ${isSidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-header" style={{ height: 'auto', padding: '16px 16px 20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div className="sidebar-logo">
@@ -401,31 +383,6 @@ export default function Sidebar({ isSidebarOpen, setIsSidebarOpen }: SidebarProp
                     );
                   })}
 
-                  {isFounder && (
-                    <Link
-                      href="/platform-admin"
-                      onClick={() => setIsWorkspaceDropdownOpen(false)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        marginTop: '4px',
-                        borderTop: '1px solid var(--border-light)',
-                        color: '#10b981',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        textDecoration: 'none',
-                        borderRadius: 'var(--radius-sm)',
-                        transition: 'background 0.15s'
-                      }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--surface-hover)'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                    >
-                      <span className="material-icons-round" style={{ fontSize: '16px' }}>add_business</span>
-                      <span>+ Cấp phép trung tâm mới</span>
-                    </Link>
-                  )}
                 </div>
               </>
             )}
@@ -453,7 +410,6 @@ export default function Sidebar({ isSidebarOpen, setIsSidebarOpen }: SidebarProp
                     pathname={pathname} 
                     checkIsActive={checkIsActive} 
                     setIsSidebarOpen={setIsSidebarOpen} 
-                    prefetch={prefetch} 
                     hasPermission={hasPermission} 
                   />
                 ))}

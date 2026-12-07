@@ -40,9 +40,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
           <circle className={styles.spinnerCircle} cx="12" cy="12" r="10" fill="none" strokeWidth="3" />
         </svg>
       )}
-      {!isLoading && leftIcon && <span className={styles.icon}>{leftIcon}</span>}
+      {!isLoading && leftIcon && <span aria-hidden="true" className={styles.icon}>{leftIcon}</span>}
       <span className={styles.content}>{children}</span>
-      {!isLoading && rightIcon && <span className={styles.icon}>{rightIcon}</span>}
+      {!isLoading && rightIcon && <span aria-hidden="true" className={styles.icon}>{rightIcon}</span>}
     </button>
   );
 });

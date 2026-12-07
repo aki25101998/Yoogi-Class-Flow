@@ -1,15 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/utils/supabase/client';
 import { parseBusinessDate } from '@/utils/date';
+import { belongsToSchedule, isScheduleEffective } from '@/utils/session-matching';
 
 export interface AttendanceSessionInfo {
   sessionId?: string; // from class_sessions (null if virtual)
   scheduleId?: string; // from schedules
   classId: string;
   className: string;
+  venueName?: string;
   startTime: string;
   endTime: string;
   status: string; // from class_sessions
+  canEdit: boolean;
   students: {
     student_id: string;
     name: string;
@@ -27,6 +30,8 @@ export function useAttendance(organizationId: string | undefined, dateStr: strin
   const {
     data: sessions = [],
     isLoading,
+    error,
+    refetch,
   } = useQuery({
     queryKey: ['attendanceData', organizationId, dateStr, coachId],
     queryFn: async () => {
@@ -47,49 +52,58 @@ export function useAttendance(organizationId: string | undefined, dateStr: strin
         assignedClassIds = (classCoaches || []).map((c: any) => c.class_id);
       }
 
-      const { data: schedules } = await supabase
+      const { data: schedules, error: scheduleError } = await supabase
         .from('schedules')
         .select(`
-          id, class_id, coach_id, start_time, end_time, 
-          venue_classes!inner(name, class_students(student_id, students(name))),
+          id, class_id, coach_id, start_time, end_time, effective_from, effective_until,
+          venue_classes!inner(name, venues(name), class_students(student_id, status, students(name))),
           schedule_coaches(coach_id)
         `)
         .eq('organization_id', organizationId)
         .eq('status', 'active')
         .eq('day_of_week', dayOfWeek);
 
+      if (scheduleError) throw scheduleError;
+
       // 2. Fetch class_sessions for the date
-      const { data: classSessions } = await supabase
+      const { data: classSessions, error: sessionError } = await supabase
         .from('class_sessions')
         .select(`
           id, schedule_id, class_id, coach_id, start_time, end_time, status, 
-          venue_classes!inner(name, class_students(student_id, students(name))), 
+          venue_classes!inner(name, venues(name), class_students(student_id, status, students(name))),
           student_session_attendance(student_id, status, note),
-          session_coaches(coach_id)
+          session_coaches(coach_id, removed_at, status)
         `)
         .eq('organization_id', organizationId)
         .eq('date', dateStr);
 
+      if (sessionError) throw sessionError;
+
       const results: AttendanceSessionInfo[] = [];
       const processedSessionIds = new Set<string>();
+      function canEdit(session: NonNullable<typeof classSessions>[number] | undefined) {
+        if (!session || !['scheduled', 'checked_in'].includes(session.status)) return false;
+        if (!coachId) return true;
+        const ownAssignment = session.session_coaches.find(assignment => assignment.coach_id === coachId);
+        return ownAssignment ? !ownAssignment.removed_at && ownAssignment.status === 'checked_in'
+          : session.coach_id === coachId && session.status === 'checked_in';
+      }
 
       // 3. Merge schedules with class_sessions
       for (const s of (schedules || [])) {
-        // If coachId is provided, filter only assigned schedules
+        if (!isScheduleEffective(s, dateStr)) continue;
+        const sessionRecord = (classSessions || []).find(r => belongsToSchedule(s, r));
+        if (sessionRecord) processedSessionIds.add(sessionRecord.id);
         if (coachId) {
-          const isAssigned = 
-            (s.schedule_coaches && s.schedule_coaches.some((sc: any) => sc.coach_id === coachId)) ||
-            s.coach_id === coachId ||
-            assignedClassIds.includes(s.class_id);
+          const isAssigned = sessionRecord
+            ? sessionRecord.session_coaches.length
+              ? sessionRecord.session_coaches.some(assignment => assignment.coach_id === coachId && !assignment.removed_at)
+              : sessionRecord.coach_id === coachId
+            : s.schedule_coaches.length
+              ? s.schedule_coaches.some(assignment => assignment.coach_id === coachId)
+              : s.coach_id ? s.coach_id === coachId : assignedClassIds.includes(s.class_id);
           if (!isAssigned) continue;
         }
-
-        const sessionRecord = (classSessions || []).find(r => 
-          (r.schedule_id && r.schedule_id === s.id) ||
-          (r.class_id === s.class_id && r.start_time === s.start_time) ||
-          (!r.schedule_id && r.class_id === s.class_id) ||
-          (r.class_id === s.class_id)
-        );
         const venueClass = (s.venue_classes as any);
         
         const base: AttendanceSessionInfo = {
@@ -97,19 +111,17 @@ export function useAttendance(organizationId: string | undefined, dateStr: strin
           scheduleId: s.id,
           classId: s.class_id,
           className: venueClass?.name || '',
+          venueName: venueClass?.venues?.name,
           startTime: sessionRecord?.start_time || s.start_time,
           endTime: sessionRecord?.end_time || s.end_time,
           status: sessionRecord?.status || 'pending',
-          students: (venueClass?.class_students || []).map((cs: any) => ({
+          canEdit: canEdit(sessionRecord),
+          students: (venueClass?.class_students || []).filter((cs: any) => cs.status === 'active').map((cs: any) => ({
             student_id: cs.student_id,
             name: cs.students?.name || ''
           })),
           attendanceRecords: sessionRecord?.student_session_attendance || []
         };
-        
-        if (sessionRecord) {
-          processedSessionIds.add(sessionRecord.id);
-        }
         
         results.push(base);
       }
@@ -118,10 +130,9 @@ export function useAttendance(organizationId: string | undefined, dateStr: strin
       for (const r of (classSessions || [])) {
         if (!processedSessionIds.has(r.id)) {
           if (coachId) {
-            const isAssigned =
-              (r.session_coaches && r.session_coaches.some((sc: any) => sc.coach_id === coachId)) ||
-              r.coach_id === coachId ||
-              assignedClassIds.includes(r.class_id);
+            const isAssigned = r.session_coaches.length
+              ? r.session_coaches.some(assignment => assignment.coach_id === coachId && !assignment.removed_at)
+              : r.coach_id === coachId;
             if (!isAssigned) continue;
           }
 
@@ -131,10 +142,12 @@ export function useAttendance(organizationId: string | undefined, dateStr: strin
             scheduleId: r.schedule_id || undefined,
             classId: r.class_id,
             className: venueClass?.name || '',
+            venueName: venueClass?.venues?.name,
             startTime: r.start_time || '',
             endTime: r.end_time || '',
             status: r.status,
-            students: (venueClass?.class_students || []).map((cs: any) => ({
+            canEdit: canEdit(r),
+            students: (venueClass?.class_students || []).filter((cs: any) => cs.status === 'active').map((cs: any) => ({
               student_id: cs.student_id,
               name: cs.students?.name || ''
             })),
@@ -151,6 +164,8 @@ export function useAttendance(organizationId: string | undefined, dateStr: strin
 
   return {
     sessions,
-    isLoading
+    isLoading,
+    error,
+    refetch,
   };
 }

@@ -1,6 +1,6 @@
 'use server';
 
-import { inviteMember, revokeInvitation, removeMember, changeRole } from '@/services/members.service';
+import { inviteMember, revokeInvitation, removeMember, changeRole, reactivateMember, suspendMember } from '@/services/members.service';
 import { OrganizationRole } from '@/types/organization';
 
 export async function inviteMemberAction(
@@ -18,6 +18,14 @@ export async function revokeInvitationAction(id: string) {
 
 export async function removeMemberAction(id: string) {
   return await removeMember(id);
+}
+
+export async function reactivateMemberAction(id: string) {
+  return await reactivateMember(id);
+}
+
+export async function suspendMemberAction(id: string) {
+  return await suspendMember(id);
 }
 
 export async function changeRoleAction(

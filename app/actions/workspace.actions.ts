@@ -70,7 +70,7 @@ export async function switchWorkspace(organizationId: string) {
   await supabase.from('profiles').update({ last_active_workspace: organizationId }).eq('id', profile.id);
 
   // Set the cookie
-  cookies().set('yoogi_workspace_id', organizationId, {
+  (await cookies()).set('yoogi_workspace_id', organizationId, {
     path: '/',
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',

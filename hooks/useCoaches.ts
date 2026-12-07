@@ -1,5 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/utils/supabase/client';
+import type { OrganizationRole } from '@/types/organization';
+
+interface CoachDirectoryMember {
+  id: string;
+  role: OrganizationRole;
+  status: string;
+  name: string;
+  originalName: string;
+  nickname: string;
+  email: string;
+  coachId?: string;
+  photoUrl: string;
+  classCount: number;
+}
 
 export function useCoaches(organizationId: string | undefined) {
   const supabase = createClient();
@@ -8,7 +22,8 @@ export function useCoaches(organizationId: string | undefined) {
     data: members = [],
     isLoading: isMembersLoading,
     error: membersError,
-  } = useQuery({
+    refetch,
+  } = useQuery<CoachDirectoryMember[]>({
     queryKey: ['coaches', organizationId],
     queryFn: async () => {
       if (!organizationId) return [];
@@ -30,6 +45,7 @@ export function useCoaches(organizationId: string | undefined) {
         const { data: classCoachesData } = await supabase
           .from('class_coaches')
           .select('coach_id')
+          .eq('organization_id', organizationId)
           .in('coach_id', coachIds);
           
         if (classCoachesData) {
@@ -68,29 +84,10 @@ export function useCoaches(organizationId: string | undefined) {
     enabled: !!organizationId,
   });
 
-  const {
-    data: invitations = [],
-    isLoading: isInvitationsLoading,
-  } = useQuery({
-    queryKey: ['invitations', organizationId],
-    queryFn: async () => {
-      if (!organizationId) return [];
-      const { data, error } = await supabase
-        .from('organization_invitations')
-        .select('*')
-        .eq('organization_id', organizationId)
-        .in('status', ['pending']);
-      
-      if (error) throw error;
-      return data || [];
-    },
-    enabled: !!organizationId,
-  });
-
   return {
     members,
-    invitations,
     isLoading: isMembersLoading,
     error: membersError,
+    refetch,
   };
 }

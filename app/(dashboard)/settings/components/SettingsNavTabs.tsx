@@ -2,35 +2,17 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-
-interface TabItem {
-  label: string;
-  icon: string;
-  route: string;
-  exact?: boolean;
-}
-
-const SETTINGS_TABS: TabItem[] = [
-  { label: 'Thông tin trung tâm', icon: 'apartment', route: '/settings', exact: true },
-  { label: 'Thành viên & Đội ngũ', icon: 'manage_accounts', route: '/settings/members' },
-  { label: 'Vai trò & Phân quyền', icon: 'admin_panel_settings', route: '/settings/roles' },
-  { label: 'Danh mục Thu - Chi', icon: 'category', route: '/settings/finance-categories' },
-  { label: 'Hệ thống cấp đai', icon: 'military_tech', route: '/settings/belts' },
-  { label: 'Lịch sử phiên bản', icon: 'history', route: '/settings/version-history' },
-];
+import { useDashboardContext } from '../../DashboardProvider';
+import { getSettingsLinks } from '@/utils/auth/settings-navigation';
 
 export function SettingsNavTabs() {
   const pathname = usePathname();
-
-  const isTabActive = (tab: TabItem) => {
-    if (tab.exact) {
-      return pathname === tab.route;
-    }
-    return pathname.startsWith(tab.route);
-  };
+  const { context } = useDashboardContext();
+  const tabs = getSettingsLinks(context);
+  if (!tabs.length) return null;
 
   return (
-    <div style={{
+    <nav aria-label="Cài đặt" style={{
       display: 'flex',
       alignItems: 'center',
       gap: '8px',
@@ -39,20 +21,19 @@ export function SettingsNavTabs() {
       border: '1px solid var(--border-light)',
       borderRadius: 'var(--radius-full)',
       boxShadow: 'var(--shadow-sm)',
-      overflowX: 'auto',
-      whiteSpace: 'nowrap',
-      scrollbarWidth: 'none',
+      flexWrap: 'wrap',
       width: '100%',
       maxWidth: '100%',
       marginBottom: 'var(--space-2)'
     }}>
-      {SETTINGS_TABS.map((tab) => {
-        const active = isTabActive(tab);
+      {tabs.map((tab) => {
+        const active = pathname === tab.route;
         return (
           <Link
             key={tab.route}
             href={tab.route}
-            prefetch={true}
+            prefetch={false}
+            aria-current={active ? 'page' : undefined}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -63,7 +44,7 @@ export function SettingsNavTabs() {
               fontWeight: active ? 700 : 500,
               textDecoration: 'none',
               background: active ? 'var(--primary)' : 'transparent',
-              color: active ? '#ffffff' : 'var(--text-secondary)',
+              color: active ? 'var(--text-on-primary)' : 'var(--text-secondary)',
               boxShadow: active ? 'var(--shadow-teal-glow)' : 'none',
               transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
               flexShrink: 0
@@ -82,7 +63,7 @@ export function SettingsNavTabs() {
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }
 

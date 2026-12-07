@@ -5,18 +5,18 @@ export function usePayroll(organizationId: string | undefined) {
   const supabase = createClient();
 
   const { data: coaches = [], isLoading: isCoachesLoading } = useQuery({
-    queryKey: ['activeCoaches', organizationId],
+    queryKey: ['activeCoaches', organizationId, 'payroll'],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data, error } = await supabase
         .from('coaches')
-        .select('id, role, organization_members(profiles(name))')
+        .select('id, organization_members(role, profiles(name))')
         .eq('organization_id', organizationId)
         .eq('status', 'active');
       if (error) throw error;
       return (data || []).map((coach: any) => ({
         id: coach.id,
-        role: coach.role,
+        role: coach.organization_members?.role,
         name: coach.organization_members?.profiles?.name || 'Unknown'
       }));
     },
@@ -44,11 +44,7 @@ export function usePayroll(organizationId: string | undefined) {
     queryKey: ['salarySessions', organizationId],
     queryFn: async () => {
       if (!organizationId) return [];
-      const { data, error } = await supabase
-        .from('class_sessions')
-        .select('*, venue_classes(name)')
-        .eq('organization_id', organizationId)
-        .order('date', { ascending: false });
+      const { data, error } = await supabase.rpc('read_legacy_salary_sessions', { p_org_id: organizationId });
       if (error) throw error;
       return data || [];
     },

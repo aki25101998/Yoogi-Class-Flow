@@ -1,9 +1,27 @@
 import { createClient } from '@/utils/supabase/server';
 import { parseBusinessDate } from '@/utils/date';
+import { belongsToSchedule, isScheduleEffective } from '@/utils/session-matching';
+
+type SessionStatus = 'pending' | 'scheduled' | 'checked_in' | 'cancelled' | 'approved' | 'rejected' | 'paid' | 'absent' | 'excused' | 'replaced';
+
+export interface SessionCoach {
+  coachId: string;
+  coachName: string;
+  status: SessionStatus;
+  isSubstitute?: boolean;
+  checkInTime?: string;
+  checkOutTime?: string;
+  assignmentId?: string;
+  approvalStatus?: string;
+  revision?: number;
+  lateMinutes?: number;
+  earlyLeaveMinutes?: number;
+  requestReason?: string;
+}
 
 export interface ClassSession {
-  isVirtual: boolean; // True if it's generated from schedule and not yet saved in DB
-  sessionId?: string; // class_sessions.id
+  isVirtual: boolean;
+  sessionId?: string;
   classId: string;
   className: string;
   originalCoachId: string;
@@ -12,436 +30,181 @@ export interface ClassSession {
   currentCoachName: string;
   venueId: string;
   venueName: string;
-  date: string; // YYYY-MM-DD
+  date: string;
   startTime: string;
   endTime: string;
-  status: 'pending' | 'cancelled' | 'checked_in' | 'approved' | 'rejected' | 'paid' | 'scheduled';
+  status: SessionStatus;
   checkInTime?: string;
-  scheduleId?: string; // Made optional for ad-hoc sessions
-  coaches?: {
-    coachId: string;
-    coachName: string;
-    status?: string;
-    isSubstitute?: boolean;
-  }[];
+  checkOutTime?: string;
+  scheduleId?: string;
+  studentsMarked: boolean;
+  coaches: SessionCoach[];
 }
 
-export async function getSessionsForDate(organizationId: string, dateStr: string, filterCoachId?: string): Promise<ClassSession[]> {
-  const supabase = await createClient();
-  
-  // 1. Get day of week
-  const dateObj = parseBusinessDate(dateStr);
-  const dayOfWeek = dateObj.getDay(); // 0 (Sun) to 6 (Sat)
+type CoachRelation = { organization_members: { profiles: { name: string } | null } | null } | null;
+type Assignment = { coach_id: string; coaches: CoachRelation };
+type RecordedAssignment = Assignment & {
+  id: string;
+  status: SessionStatus;
+  is_substitute: boolean;
+  removed_at: string | null;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  approval_status: string;
+  revision: number;
+  late_minutes: number;
+  early_leave_minutes: number;
+  request_reason: string | null;
+};
 
-  // 2. Fetch periodic schedules
-  const { data: schedules } = await supabase
-    .from('schedules')
-    .select(`
-      *, 
-      venue_classes(name, class_coaches(coach_id, role, coaches(organization_members(profiles(name))))), 
-      coaches(organization_members(profiles(name))), 
-      venues(name),
-      schedule_coaches(coach_id, role, coaches(organization_members(profiles(name))))
-    `)
-    .eq('organization_id', organizationId)
-    .eq('status', 'active')
-    .eq('day_of_week', dayOfWeek);
+interface ScheduleRow {
+  id: string;
+  class_id: string;
+  coach_id: string | null;
+  venue_id: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  effective_from: string | null;
+  effective_until: string | null;
+  day_of_week: number;
+  venue_classes: { name: string; class_coaches: Assignment[] } | null;
+  coaches: CoachRelation;
+  venues: { name: string } | null;
+  schedule_coaches: Assignment[];
+}
 
-  // 3. Fetch exceptions / check-ins (class_sessions) including ad-hoc
-  // NOTE: Disambiguate coaches with coaches:coaches!teacher_salary_sessions_coach_id_fkey to prevent PGRST201
-  const { data: sessionRecords, error: srError } = await supabase
-    .from('class_sessions')
-    .select(`
-      *, 
-      coaches:coaches!teacher_salary_sessions_coach_id_fkey(organization_members(profiles(name))), 
-      venue_classes(name, venue_id, venues(name), class_coaches(coach_id, role, coaches(organization_members(profiles(name))))),
-      session_coaches(coach_id, status, is_substitute, coaches(organization_members(profiles(name))))
-    `)
-    .eq('organization_id', organizationId)
-    .eq('date', dateStr);
+interface SessionRow {
+  id: string;
+  date: string;
+  class_id: string;
+  coach_id: string | null;
+  original_coach_id: string | null;
+  schedule_id: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  status: SessionStatus;
+  check_in_time: string | null;
+  attendance_revision: number;
+  venue_classes: { name: string; venue_id: string; venues: { name: string } | null } | null;
+  primary: CoachRelation;
+  original: CoachRelation;
+  session_coaches: RecordedAssignment[];
+}
 
-  if (srError) {
-    console.error('getSessionsForDate sessionRecords error:', srError);
+function coachName(coach: CoachRelation | undefined): string {
+  return coach?.organization_members?.profiles?.name ?? '';
+}
+
+function toOccurrence(date: string, schedule: ScheduleRow | undefined, record: SessionRow | undefined, filterCoachId?: string): ClassSession {
+  const planned = schedule?.schedule_coaches.length ? schedule.schedule_coaches
+    : schedule?.coach_id ? [{ coach_id: schedule.coach_id, coaches: schedule.coaches }]
+    : schedule?.venue_classes?.class_coaches ?? [];
+
+  const coaches: SessionCoach[] = record ? record.session_coaches.map(assignment => ({
+    coachId: assignment.coach_id,
+    coachName: coachName(assignment.coaches),
+    status: assignment.removed_at ? 'replaced' : assignment.status,
+    isSubstitute: assignment.is_substitute,
+    checkInTime: assignment.check_in_at ?? undefined,
+    checkOutTime: assignment.check_out_at ?? undefined,
+    assignmentId: assignment.id,
+    approvalStatus: assignment.approval_status,
+    revision: assignment.revision,
+    lateMinutes: assignment.late_minutes,
+    earlyLeaveMinutes: assignment.early_leave_minutes,
+    requestReason: assignment.request_reason ?? undefined,
+  })) : planned.map(assignment => ({ coachId: assignment.coach_id, coachName: coachName(assignment.coaches), status: 'pending' }));
+
+  if (record?.coach_id && !coaches.some(coach => coach.coachId === record.coach_id)) {
+    coaches.push({ coachId: record.coach_id, coachName: coachName(record.primary), status: record.status });
   }
 
-  const results: ClassSession[] = [];
-  const processedSessionIds = new Set<string>();
+  const currentCoachId = record ? record.coach_id ?? '' : schedule?.coach_id ?? coaches[0]?.coachId ?? '';
+  const originalCoachId = record?.original_coach_id ?? currentCoachId;
+  const own = coaches.find(coach => coach.coachId === filterCoachId);
+  const sessionStatus = record?.status ?? 'pending';
+  const historicalPayroll = filterCoachId === record?.coach_id && ['approved', 'paid', 'rejected'].includes(sessionStatus);
+  const status = sessionStatus === 'cancelled' || historicalPayroll ? sessionStatus : own?.status ?? sessionStatus;
 
-  // Helper to extract coach name from the nested object
-  const getCoachName = (coachObj: any) => {
-    if (Array.isArray(coachObj?.organization_members)) {
-      return coachObj?.organization_members[0]?.profiles?.name || '';
-    }
-    return coachObj?.organization_members?.profiles?.name || '';
+  return {
+    isVirtual: !record,
+    sessionId: record?.id,
+    scheduleId: record?.schedule_id ?? schedule?.id,
+    classId: record?.class_id ?? schedule?.class_id ?? '',
+    className: record?.venue_classes?.name ?? schedule?.venue_classes?.name ?? '',
+    venueId: record?.venue_classes?.venue_id ?? schedule?.venue_id ?? '',
+    venueName: record?.venue_classes?.venues?.name ?? schedule?.venues?.name ?? '',
+    originalCoachId,
+    originalCoachName: coachName(record?.original) || coaches.find(coach => coach.coachId === originalCoachId)?.coachName || '',
+    currentCoachId,
+    currentCoachName: coaches.filter(coach => coach.status !== 'replaced').map(coach => coach.coachName).filter(Boolean).join(', '),
+    date,
+    startTime: record?.start_time ?? schedule?.start_time ?? '',
+    endTime: record?.end_time ?? schedule?.end_time ?? '',
+    status,
+    checkInTime: filterCoachId ? own?.checkInTime : record?.check_in_time ?? undefined,
+    checkOutTime: own?.checkOutTime,
+    studentsMarked: (record?.attendance_revision ?? 0) > 0,
+    coaches,
   };
-
-  // 4. Merge periodic schedules
-  for (const s of (schedules || [])) {
-    // Find if there is a session record for this schedule
-    const record = (sessionRecords || []).find(r => 
-      (r.schedule_id && r.schedule_id === s.id) ||
-      (r.class_id === s.class_id && r.start_time === s.start_time) ||
-      (!r.schedule_id && r.class_id === s.class_id) ||
-      (r.class_id === s.class_id)
-    );
-
-    // Build the coaches array for Virtual Session
-    let baseCoaches: { coachId: string; coachName: string; status?: string; isSubstitute?: boolean }[] = [];
-    if (s.schedule_coaches && s.schedule_coaches.length > 0) {
-      baseCoaches = s.schedule_coaches.map((sc: any) => ({
-        coachId: sc.coach_id,
-        coachName: getCoachName(sc.coaches),
-        status: 'pending'
-      }));
-    } else if (s.coach_id) {
-      // Legacy fallback
-      baseCoaches = [{
-        coachId: s.coach_id,
-        coachName: getCoachName(s.coaches),
-        status: 'pending'
-      }];
-    } else if (s.venue_classes?.class_coaches && s.venue_classes.class_coaches.length > 0) {
-      // Fallback to coaches assigned to the class
-      baseCoaches = s.venue_classes.class_coaches.map((cc: any) => ({
-        coachId: cc.coach_id,
-        coachName: getCoachName(cc.coaches),
-        status: 'pending'
-      }));
-    }
-
-    const primaryCoachId = baseCoaches.length > 0 ? baseCoaches[0].coachId : s.coach_id;
-    const allCoachNames = baseCoaches.map((c: any) => c.coachName).filter(Boolean).join(', ') || getCoachName(s.coaches);
-
-    const baseSession: ClassSession = {
-      isVirtual: true,
-      classId: s.class_id,
-      className: s.venue_classes?.name || '',
-      originalCoachId: primaryCoachId,
-      currentCoachId: primaryCoachId,
-      originalCoachName: allCoachNames,
-      currentCoachName: allCoachNames,
-      venueId: s.venue_id,
-      venueName: s.venues?.name || '',
-      date: dateStr,
-      startTime: s.start_time,
-      endTime: s.end_time,
-      status: 'pending',
-      scheduleId: s.id,
-      coaches: baseCoaches
-    };
-
-    if (record) {
-      processedSessionIds.add(record.id);
-      baseSession.isVirtual = false;
-      baseSession.sessionId = record.id;
-      baseSession.status = record.status as any;
-      baseSession.checkInTime = record.check_in_time;
-      baseSession.startTime = record.start_time || s.start_time;
-      baseSession.endTime = record.end_time || s.end_time;
-
-      // Build the actual coaches array from session_coaches
-      let actualCoaches: { coachId: string; coachName: string; status?: string; isSubstitute?: boolean }[] = [];
-      if (record.session_coaches && record.session_coaches.length > 0) {
-        actualCoaches = record.session_coaches.map((sc: any) => ({
-          coachId: sc.coach_id,
-          coachName: getCoachName(sc.coaches),
-          status: sc.status,
-          isSubstitute: sc.is_substitute
-        }));
-      } else if (record.coach_id) {
-        // Legacy fallback
-        actualCoaches = [{
-          coachId: record.coach_id,
-          coachName: getCoachName(record.coaches),
-          status: record.status,
-          isSubstitute: false
-        }];
-      } else if (record.venue_classes?.class_coaches && record.venue_classes.class_coaches.length > 0) {
-        // Fallback to class_coaches
-        actualCoaches = record.venue_classes.class_coaches.map((cc: any) => ({
-          coachId: cc.coach_id,
-          coachName: getCoachName(cc.coaches),
-          status: record.status,
-          isSubstitute: false
-        }));
-      }
-
-      // Merge baseCoaches with actualCoaches so assigned coaches are kept
-      for (const bc of baseCoaches) {
-        if (!actualCoaches.some(ac => ac.coachId === bc.coachId)) {
-          actualCoaches.push({
-            ...bc,
-            status: 'scheduled'
-          });
-        }
-      }
-
-      const actualPrimaryId = actualCoaches.length > 0 ? actualCoaches[0].coachId : record.coach_id;
-      const actualCoachNames = actualCoaches.map((c: any) => c.coachName).filter(Boolean).join(', ') || getCoachName(record.coaches);
-
-      baseSession.currentCoachId = actualPrimaryId;
-      baseSession.currentCoachName = actualCoachNames;
-      baseSession.coaches = actualCoaches;
-
-      // If viewing as a specific coach, reflect their specific check-in status if present
-      if (filterCoachId) {
-        const myCoachEntry = actualCoaches.find(c => c.coachId === filterCoachId);
-        if (myCoachEntry && myCoachEntry.status) {
-          baseSession.status = myCoachEntry.status as any;
-        }
-      }
-    }
-
-    results.push(baseSession);
-  }
-
-  // 5. Add Ad-hoc sessions (sessions not linked to the day's active schedules)
-  for (const r of (sessionRecords || [])) {
-    if (!processedSessionIds.has(r.id)) {
-      let actualCoaches: { coachId: string; coachName: string; status?: string; isSubstitute?: boolean }[] = [];
-      if (r.session_coaches && r.session_coaches.length > 0) {
-        actualCoaches = r.session_coaches.map((sc: any) => ({
-          coachId: sc.coach_id,
-          coachName: getCoachName(sc.coaches),
-          status: sc.status,
-          isSubstitute: sc.is_substitute
-        }));
-      } else if (r.coach_id) {
-        actualCoaches = [{
-          coachId: r.coach_id,
-          coachName: getCoachName(r.coaches),
-          status: r.status,
-          isSubstitute: false
-        }];
-      } else if (r.venue_classes?.class_coaches && r.venue_classes.class_coaches.length > 0) {
-        actualCoaches = r.venue_classes.class_coaches.map((cc: any) => ({
-          coachId: cc.coach_id,
-          coachName: getCoachName(cc.coaches),
-          status: r.status,
-          isSubstitute: false
-        }));
-      }
-
-      const actualPrimaryId = actualCoaches.length > 0 ? actualCoaches[0].coachId : r.coach_id;
-      const actualCoachNames = actualCoaches.map((c: any) => c.coachName).filter(Boolean).join(', ') || getCoachName(r.coaches);
-      
-      const originalPrimaryId = r.original_coach_id || actualPrimaryId;
-
-      let sessionStatus = r.status as any;
-      if (filterCoachId) {
-        const myCoachEntry = actualCoaches.find(c => c.coachId === filterCoachId);
-        if (myCoachEntry && myCoachEntry.status) {
-          sessionStatus = myCoachEntry.status as any;
-        }
-      }
-
-      results.push({
-        isVirtual: false,
-        sessionId: r.id,
-        classId: r.class_id,
-        className: r.venue_classes?.name || '',
-        originalCoachId: originalPrimaryId,
-        currentCoachId: actualPrimaryId,
-        originalCoachName: actualCoachNames,
-        currentCoachName: actualCoachNames,
-        venueId: r.venue_classes?.venue_id || '',
-        venueName: r.venue_classes?.venues?.name || '',
-        date: r.date,
-        startTime: r.start_time || '',
-        endTime: r.end_time || '',
-        status: sessionStatus,
-        checkInTime: r.check_in_time,
-        scheduleId: r.schedule_id || undefined,
-        coaches: actualCoaches
-      });
-    }
-  }
-
-  if (filterCoachId) {
-    // Filter if the coach is in the coaches array
-    return results.filter(r => r.coaches?.some(c => c.coachId === filterCoachId) || r.currentCoachId === filterCoachId);
-  }
-
-  // Sort by start_time
-  return results.sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
 }
 
-export async function cancelSession(organizationId: string, classId: string, dateStr: string, scheduleId?: string, sessionId?: string) {
-  const supabase = await createClient();
-  
-  if (sessionId) {
-    // §4.4 — Validate session can be cancelled (state machine enforced at DB level too)
-    const { data: session } = await supabase
-      .from('class_sessions')
-      .select('id, status')
-      .eq('id', sessionId)
-      .eq('organization_id', organizationId)
-      .single();
-
-    if (!session) {
-      return { error: { message: 'Không tìm thấy ca học hoặc không thuộc tổ chức này.' } };
-    }
-
-    if (session.status === 'approved' || session.status === 'paid') {
-      return { error: { message: `Không thể hủy buổi học ở trạng thái "${session.status}". Vui lòng liên hệ quản trị viên.` } };
-    }
-
-    if (session.status === 'cancelled') {
-      return { error: { message: 'Buổi học này đã được hủy trước đó.' } };
-    }
-
-    return await supabase.from('class_sessions')
-      .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
-      .eq('id', sessionId)
-      .eq('organization_id', organizationId);
-  }
-
-  // Otherwise try to find by scheduleId
-  if (!scheduleId) {
-    return { error: { message: 'Không thể xác định ca học. Vui lòng cung cấp mã lịch học hoặc mã ca học.' } };
-  }
-
-  const { data: existing } = await supabase.from('class_sessions')
-    .select('id, status')
-    .eq('organization_id', organizationId)
-    .eq('schedule_id', scheduleId)
-    .eq('date', dateStr)
-    .maybeSingle();
-
-  if (existing) {
-    if (existing.status === 'approved' || existing.status === 'paid') {
-      return { error: { message: `Không thể hủy buổi học ở trạng thái "${existing.status}".` } };
-    }
-    return await supabase.from('class_sessions')
-      .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
-      .eq('id', existing.id);
-  } else {
-    // Insert new cancelled session
-    const { data: insertedSession, error } = await supabase.from('class_sessions').insert({
-      organization_id: organizationId,
-      class_id: classId,
-      schedule_id: scheduleId || null,
-      date: dateStr,
-      status: 'cancelled',
-      coach_id: null,
-      cancelled_at: new Date().toISOString()
-    }).select('id').single();
-
-    if (error) return { error };
-
-    // Since it's cancelled, we might not need session_coaches, but for consistency we leave it empty.
-    return { data: insertedSession };
-  }
+export async function getSessionsForDate(organizationId: string, date: string, filterCoachId?: string): Promise<ClassSession[]> {
+  return getSessionsForDates(organizationId, [date], filterCoachId);
 }
 
-export async function overrideCoach(organizationId: string, classId: string, dateStr: string, newCoachId: string, scheduleId?: string, sessionId?: string) {
+export async function getSessionsForDates(organizationId: string, dates: string[], filterCoachId?: string): Promise<ClassSession[]> {
+  const days = dates.flatMap(date => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+    const weekday = parseBusinessDate(date).getDay();
+    return Number.isInteger(weekday) ? [{ date, weekday }] : [];
+  });
+  if (days.length === 0) return [];
   const supabase = await createClient();
 
-  // §4.3 — Verify coach exists, is active, and belongs to org
-  const { data: coach } = await supabase
-    .from('coaches')
-    .select('id, status')
-    .eq('id', newCoachId)
-    .eq('organization_id', organizationId)
-    .single();
+  const [schedulesResult, recordsResult] = await Promise.all([
+    supabase.from('schedules').select(`
+      id, class_id, coach_id, venue_id, start_time, end_time, effective_from, effective_until, day_of_week,
+      venue_classes(name, class_coaches(coach_id, coaches(organization_members(profiles(name)))),
+      coaches(organization_members(profiles(name))), venues(name),
+      schedule_coaches(coach_id, coaches(organization_members(profiles(name))))
+    `).eq('organization_id', organizationId).eq('status', 'active').in('day_of_week', days.map(day => day.weekday)),
+    supabase.from('class_sessions').select(`
+      id, date, class_id, coach_id, original_coach_id, schedule_id, start_time, end_time, status, check_in_time, attendance_revision,
+      primary:coaches!teacher_salary_sessions_organization_id_coach_id_fkey(organization_members(profiles(name))),
+      original:coaches!class_sessions_original_coach_id_fkey(organization_members(profiles(name))),
+      venue_classes(name, venue_id, venues(name)),
+      session_coaches(id, coach_id, status, is_substitute, removed_at, check_in_at, check_out_at,
+        approval_status, revision, late_minutes, early_leave_minutes, request_reason, coaches(organization_members(profiles(name))))
+    `).eq('organization_id', organizationId).in('date', days.map(day => day.date)),
+  ]);
 
-  if (!coach) {
-    return { error: { message: 'Huấn luyện viên không tồn tại trong tổ chức này.' } };
+  if (schedulesResult.error) throw schedulesResult.error;
+  if (recordsResult.error) throw recordsResult.error;
+  const schedules = schedulesResult.data as unknown as ScheduleRow[];
+  const records = recordsResult.data as unknown as SessionRow[];
+  const scheduled = new Map(schedules.map(schedule => [schedule.id, schedule]));
+  const savedByDate = new Map<string, SessionRow[]>();
+  const results: ClassSession[] = [];
+
+  for (const record of records) {
+    if (!record.class_id) continue;
+    const entries = savedByDate.get(record.date) ?? [];
+    entries.push(record);
+    savedByDate.set(record.date, entries);
+    const schedule = record.schedule_id ? scheduled.get(record.schedule_id) : undefined;
+    results.push(toOccurrence(record.date, schedule && belongsToSchedule(schedule, record) ? schedule : undefined, record, filterCoachId));
   }
-
-  if (coach.status !== 'active') {
-    return { error: { message: 'Huấn luyện viên này hiện đang không hoạt động.' } };
-  }
-  
-  if (sessionId) {
-    // §4.4 — Block override for approved/paid sessions
-    const { data: session } = await supabase
-      .from('class_sessions')
-      .select('id, status')
-      .eq('id', sessionId)
-      .eq('organization_id', organizationId)
-      .single();
-
-    if (!session) {
-      return { error: { message: 'Không tìm thấy ca học.' } };
+  for (const { date, weekday } of days) {
+    const real = savedByDate.get(date) ?? [];
+    for (const schedule of schedules) {
+      if (schedule.class_id && schedule.day_of_week === weekday && isScheduleEffective(schedule, date)
+        && !real.some(record => belongsToSchedule(schedule, record))) {
+        results.push(toOccurrence(date, schedule, undefined, filterCoachId));
+      }
     }
-
-    if (session.status === 'approved' || session.status === 'paid') {
-      return { error: { message: `Không thể thay đổi HLV cho buổi học ở trạng thái "${session.status}".` } };
-    }
-
-    const { error: updateError } = await supabase.from('class_sessions')
-      .update({ status: 'scheduled', coach_id: newCoachId }) // legacy write
-      .eq('id', sessionId)
-      .eq('organization_id', organizationId);
-      
-    if (updateError) return { error: updateError };
-
-    // Dual-write: Add as a substitute coach in session_coaches
-    await supabase.from('session_coaches').upsert({
-      organization_id: organizationId,
-      session_id: sessionId,
-      coach_id: newCoachId,
-      status: 'scheduled',
-      is_substitute: true
-    }, { onConflict: 'session_id, coach_id' });
-
-    return { success: true };
   }
 
-  if (!scheduleId) {
-    return { error: { message: 'Không thể xác định ca học. Vui lòng cung cấp mã lịch học hoặc mã ca học.' } };
-  }
-
-  const { data: existing } = await supabase.from('class_sessions')
-    .select('id, status')
-    .eq('organization_id', organizationId)
-    .eq('schedule_id', scheduleId)
-    .eq('date', dateStr)
-    .maybeSingle();
-
-  if (existing) {
-    if (existing.status === 'approved' || existing.status === 'paid') {
-      return { error: { message: `Không thể thay đổi HLV cho buổi học ở trạng thái "${existing.status}".` } };
-    }
-    const { error: updateError } = await supabase.from('class_sessions')
-      .update({ status: 'scheduled', coach_id: newCoachId }) // legacy
-      .eq('id', existing.id);
-      
-    if (updateError) return { error: updateError };
-
-    // Dual-write: Add as substitute
-    await supabase.from('session_coaches').upsert({
-      organization_id: organizationId,
-      session_id: existing.id,
-      coach_id: newCoachId,
-      status: 'scheduled',
-      is_substitute: true
-    }, { onConflict: 'session_id, coach_id' });
-
-    return { success: true };
-  } else {
-    // Insert new session with new coach
-    const { data: newSession, error: insertError } = await supabase.from('class_sessions').insert({
-      organization_id: organizationId,
-      class_id: classId,
-      schedule_id: scheduleId || null,
-      date: dateStr,
-      status: 'scheduled',
-      coach_id: newCoachId // legacy
-    }).select('id').single();
-    
-    if (insertError) return { error: insertError };
-    
-    // Dual-write: Add as substitute
-    await supabase.from('session_coaches').insert({
-      organization_id: organizationId,
-      session_id: newSession.id,
-      coach_id: newCoachId,
-      status: 'scheduled',
-      is_substitute: true
-    });
-
-    return { success: true };
-  }
+  return results.filter(session => !filterCoachId || session.coaches.some(coach => coach.coachId === filterCoachId))
+    .sort((first, second) => first.date.localeCompare(second.date) || first.startTime.localeCompare(second.startTime));
 }

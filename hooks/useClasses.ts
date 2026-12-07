@@ -26,12 +26,12 @@ export function useClasses(organizationId: string | undefined) {
     data: availableCoaches = [],
     isLoading: isCoachesLoading,
   } = useQuery({
-    queryKey: ['activeCoaches', organizationId],
+    queryKey: ['activeCoaches', organizationId, 'classes'],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data, error } = await supabase
         .from('coaches')
-        .select('id, role, organization_members(profiles(name))')
+        .select('id, organization_members(role, profiles(name))')
         .eq('organization_id', organizationId)
         .eq('status', 'active');
       
@@ -40,7 +40,7 @@ export function useClasses(organizationId: string | undefined) {
       // Map to keep UI compatibility
       return (data || []).map((coach: any) => ({
         id: coach.id,
-        role: coach.role,
+        role: coach.organization_members?.role,
         name: coach.organization_members?.profiles?.name || 'Unknown'
       }));
     },

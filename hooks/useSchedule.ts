@@ -39,7 +39,7 @@ export function useSchedule(organizationId: string | undefined) {
   });
 
   const { data: classes = [], isLoading: isClassesLoading } = useQuery({
-    queryKey: ['activeClasses', organizationId],
+    queryKey: ['activeClasses', organizationId, 'schedule'],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data, error } = await supabase
@@ -54,12 +54,12 @@ export function useSchedule(organizationId: string | undefined) {
   });
 
   const { data: coaches = [], isLoading: isCoachesLoading } = useQuery({
-    queryKey: ['activeCoaches', organizationId],
+    queryKey: ['activeCoaches', organizationId, 'schedule'],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data, error } = await supabase
         .from('coaches')
-        .select('id, role, organization_members(profiles(name))')
+        .select('id, organization_members(role, profiles(name))')
         .eq('organization_id', organizationId)
         .eq('status', 'active');
       if (error) throw error;

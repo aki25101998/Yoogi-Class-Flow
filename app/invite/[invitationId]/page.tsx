@@ -5,14 +5,15 @@ import { Card, CardContent } from '@/app/components/ui/Card';
 
 export const dynamic = 'force-dynamic';
 
-export default async function InvitePage({ params }: { params: { invitationId: string } }) {
+export default async function InvitePage({ params }: { params: Promise<{ invitationId: string }> }) {
+  const { invitationId } = await params;
   const supabase = await createClient();
   const { data: userData } = await supabase.auth.getUser();
   const user = userData?.user;
 
   // Use the public RPC to fetch limited data securely for anonymous users
   const { data, error } = await supabase.rpc('get_public_invitation', {
-    invitation_id: params.invitationId
+    invitation_id: invitationId
   });
 
   const invitation = data?.[0];

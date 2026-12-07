@@ -9,7 +9,6 @@ import {
   addVenueAction, 
   updateVenueAction, 
   uploadVenueImageAction, 
-  updateVenueImagePositionAction, 
   importVenuesBatchAction 
 } from './actions';
 import dynamic from 'next/dynamic';
@@ -50,14 +49,6 @@ export default function TrainingVenuesClient() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Quick Direct Card Photo Upload
-  const [quickUploadVenueId, setQuickUploadVenueId] = useState<string | null>(null);
-  const quickFileInputRef = useRef<HTMLInputElement>(null);
-
-  // Live Image Position Adjuster Modal
-  const [adjustingVenue, setAdjustingVenue] = useState<any | null>(null);
-  const [currentAdjustY, setCurrentAdjustY] = useState<number>(50);
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -104,66 +95,6 @@ export default function TrainingVenuesClient() {
     setImagePreview(null);
     setFormData(prev => ({ ...prev, image_url: '' }));
     if (fileInputRef.current) fileInputRef.current.value = '';
-  };
-
-  // Quick photo upload directly from card
-  const handleQuickPhotoClick = (venueId: string) => {
-    setQuickUploadVenueId(venueId);
-    if (quickFileInputRef.current) {
-      quickFileInputRef.current.value = '';
-      quickFileInputRef.current.click();
-    }
-  };
-
-  const handleQuickFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !quickUploadVenueId) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Kích thước ảnh không được vượt quá 5MB');
-      return;
-    }
-    if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn file hình ảnh (JPG, PNG, WEBP)');
-      return;
-    }
-
-    setLoading(true);
-    const uploadData = new FormData();
-    uploadData.append('image', file);
-    const res = await uploadVenueImageAction(quickUploadVenueId, uploadData);
-    setLoading(false);
-
-    if (res.success) {
-      handleSuccess();
-    } else {
-      alert(res.error || 'Lỗi khi tải ảnh lên');
-    }
-  };
-
-  // Open position adjuster modal
-  const handleOpenAdjuster = (venue: any) => {
-    setAdjustingVenue(venue);
-    // Parse current vertical position: "50% 20%" -> 20
-    const posStr = venue.image_position || '50% 50%';
-    const parts = posStr.split(' ');
-    const yStr = parts[1] || parts[0] || '50%';
-    const yVal = parseInt(yStr.replace('%', ''), 10);
-    setCurrentAdjustY(isNaN(yVal) ? 50 : yVal);
-  };
-
-  const handleSavePosition = async () => {
-    if (!adjustingVenue) return;
-    setLoading(true);
-    const posString = `50% ${currentAdjustY}%`;
-    const res = await updateVenueImagePositionAction(adjustingVenue.id, posString);
-    setLoading(false);
-    if (res.success) {
-      setAdjustingVenue(null);
-      handleSuccess();
-    } else {
-      alert(res.error || 'Lỗi khi lưu vị trí ảnh');
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -224,7 +155,15 @@ export default function TrainingVenuesClient() {
       if (imageFile && res.venueId) {
         const uploadData = new FormData();
         uploadData.append('image', imageFile);
-        await uploadVenueImageAction(res.venueId, uploadData);
+        const upload = await uploadVenueImageAction(res.venueId, uploadData);
+        if (!upload.success) {
+          handleSuccess();
+          setEditingId(res.venueId);
+          setIsAdding(false);
+          setLoading(false);
+          setError(upload.error || 'Đã tạo cơ sở. Hãy thử tải lại ảnh.');
+          return;
+        }
       }
 
       setLoading(false);
@@ -247,39 +186,22 @@ export default function TrainingVenuesClient() {
     setIsAdding(false);
   };
 
+  const imagePosition = Number.parseFloat(formData.image_position.split(' ')[1]);
+
   return (
     <div className="flex-col gap-6">
       <PageHeader 
-        title="Quản lý Đào tạo" 
-        description="Quản lý danh sách địa điểm, lớp học và học viên"
-        primaryAction={isAdminOrOwner ? (
-          <div className="flex gap-2">
-            <ExportButton data={venues} definition={VenuesExportDef} />
-            <Button 
-              variant="outline" 
-              onClick={() => setShowImport(true)}
-              leftIcon={<span className="material-icons-round">upload_file</span>}
-            >
-              Import Excel
-            </Button>
-            <Button 
-              onClick={() => setIsAdding(true)}
-              leftIcon={<span className="material-icons-round">add_location_alt</span>}
-            >
-              Thêm Địa Điểm
-            </Button>
-          </div>
-        ) : null}
+        title="Cơ sở và lớp học"
+        primaryAction={isAdminOrOwner ? <Button onClick={() => setIsAdding(true)}>Thêm cơ sở</Button> : undefined}
       />
 
-      {/* Hidden quick upload input */}
-      <input 
-        type="file"
-        ref={quickFileInputRef}
-        onChange={handleQuickFileChange}
-        accept="image/jpeg,image/png,image/webp"
-        style={{ display: 'none' }}
-      />
+      {isAdminOrOwner && <details>
+        <summary>Thao tác khác</summary>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setShowImport(true)}>Nhập Excel</Button>
+          <ExportButton data={venues} definition={VenuesExportDef} />
+        </div>
+      </details>}
 
       {showImport && (
         <ImportModal
@@ -307,10 +229,7 @@ export default function TrainingVenuesClient() {
             {/* Ảnh điểm tập */}
             <div className={styles.modalImageSection}>
               <label className={styles.modalImageLabel}>Hình ảnh địa điểm / Nơi tập luyện</label>
-              <div 
-                className={styles.modalImagePreviewBox}
-                onClick={() => fileInputRef.current?.click()}
-              >
+              <div className={styles.modalImagePreviewBox}>
                 {imagePreview ? (
                   <>
                     <img 
@@ -319,10 +238,6 @@ export default function TrainingVenuesClient() {
                       className={styles.modalImagePreviewImg}
                       style={{ objectPosition: formData.image_position || '50% 50%' }}
                     />
-                    <div className={styles.modalImageOverlay}>
-                      <span className="material-icons-round" style={{ fontSize: 24 }}>photo_camera</span>
-                      <span>Bấm để đổi ảnh</span>
-                    </div>
                     <button 
                       type="button" 
                       className={styles.modalImageRemoveBtn}
@@ -340,6 +255,13 @@ export default function TrainingVenuesClient() {
                   </div>
                 )}
               </div>
+              <Button type="button" variant="outline" disabled={loading} onClick={() => fileInputRef.current?.click()}>{imagePreview ? 'Đổi ảnh' : 'Chọn ảnh'}</Button>
+              {imagePreview && <label className={styles.sliderContainer}>
+                <span>Căn ảnh theo chiều dọc</span>
+                <input className={styles.rangeSlider} type="range" min="0" max="100"
+                  value={Number.isFinite(imagePosition) ? imagePosition : 50}
+                  onChange={event => setFormData(previous => ({ ...previous, image_position: `50% ${event.target.value}%` }))} />
+              </label>}
               <input 
                 type="file"
                 ref={fileInputRef}
@@ -380,88 +302,6 @@ export default function TrainingVenuesClient() {
       </Modal>
 
       {/* ═══════════════════════════════════════════════════════
-          MODAL: BỘ ĐIỀU CHỈNH GÓC ẢNH TRỰC QUAN (IMAGE ADJUSTER)
-          ═══════════════════════════════════════════════════════ */}
-      {adjustingVenue && (
-        <Modal isOpen={!!adjustingVenue} onClose={() => setAdjustingVenue(null)}>
-          <ModalHeader 
-            title={`Chỉnh góc ảnh: ${adjustingVenue.name}`} 
-            onClose={() => setAdjustingVenue(null)} 
-          />
-          <ModalBody>
-            <div className={styles.positionAdjusterModal}>
-              <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-                Kéo thanh trượt hoặc bấm chọn căn chỉnh để hiển thị đúng phần đẹp nhất của nơi tập (tránh bị cắt chữ hoặc góc nhìn quan trọng):
-              </p>
-
-              {/* Live Preview Container */}
-              <div className={styles.positionPreviewContainer}>
-                <img 
-                  src={adjustingVenue.image_url} 
-                  alt={adjustingVenue.name} 
-                  className={styles.positionPreviewImg}
-                  style={{ objectPosition: `50% ${currentAdjustY}%` }}
-                />
-              </div>
-
-              {/* Preset Buttons */}
-              <div className={styles.presetBtnGroup}>
-                <button 
-                  type="button"
-                  className={`${styles.presetBtn} ${currentAdjustY === 0 ? styles.presetBtnActive : ''}`}
-                  onClick={() => setCurrentAdjustY(0)}
-                >
-                  <span className="material-icons-round" style={{ fontSize: 16 }}>vertical_align_top</span>
-                  Căn đỉnh (Top 0%)
-                </button>
-                <button 
-                  type="button"
-                  className={`${styles.presetBtn} ${currentAdjustY === 50 ? styles.presetBtnActive : ''}`}
-                  onClick={() => setCurrentAdjustY(50)}
-                >
-                  <span className="material-icons-round" style={{ fontSize: 16 }}>vertical_align_center</span>
-                  Căn giữa (50%)
-                </button>
-                <button 
-                  type="button"
-                  className={`${styles.presetBtn} ${currentAdjustY === 100 ? styles.presetBtnActive : ''}`}
-                  onClick={() => setCurrentAdjustY(100)}
-                >
-                  <span className="material-icons-round" style={{ fontSize: 16 }}>vertical_align_bottom</span>
-                  Căn đáy (100%)
-                </button>
-              </div>
-
-              {/* Smooth Slider */}
-              <div className={styles.sliderContainer}>
-                <div className={styles.sliderHeader}>
-                  <span>Tinh chỉnh vị trí dọc:</span>
-                  <span style={{ color: 'var(--primary)', fontWeight: 700 }}>{currentAdjustY}%</span>
-                </div>
-                <input 
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={currentAdjustY}
-                  onChange={e => setCurrentAdjustY(parseInt(e.target.value, 10))}
-                  className={styles.rangeSlider}
-                />
-              </div>
-            </div>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="secondary" onClick={() => setAdjustingVenue(null)} disabled={loading}>
-              Đóng
-            </Button>
-            <Button variant="primary" onClick={handleSavePosition} isLoading={loading}>
-              Lưu vị trí góc ảnh
-            </Button>
-          </ModalFooter>
-        </Modal>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════
           VENUE LIST / CARDS GRID
           ═══════════════════════════════════════════════════════ */}
       {isVenuesLoading ? (
@@ -483,6 +323,7 @@ export default function TrainingVenuesClient() {
           title="Chưa có địa điểm nào" 
           description="Hệ thống cần ít nhất một địa điểm để bắt đầu tạo lớp học." 
           icon="domain"
+          action={isAdminOrOwner ? <Button onClick={() => setIsAdding(true)}>Thêm cơ sở</Button> : undefined}
         />
       ) : (
         <div className={styles.venuesGrid}>
@@ -524,29 +365,6 @@ export default function TrainingVenuesClient() {
                     <span>{venue.status === 'active' ? 'Đang hoạt động' : 'Tạm dừng'}</span>
                   </div>
 
-                  {/* Quick photo & position controls (Top Right) */}
-                  {isAdminOrOwner && (
-                    <div className={styles.imageControlToolbar}>
-                      {venue.image_url && (
-                        <button 
-                          type="button"
-                          className={styles.imageControlBtn}
-                          onClick={() => handleOpenAdjuster(venue)}
-                          title="Căn chỉnh vị trí ảnh (Pan 0-100%)"
-                        >
-                          <span className="material-icons-round" style={{ fontSize: 18 }}>crop</span>
-                        </button>
-                      )}
-                      <button 
-                        type="button"
-                        className={styles.imageControlBtn}
-                        onClick={() => handleQuickPhotoClick(venue.id)}
-                        title={venue.image_url ? "Thay đổi ảnh địa điểm" : "Tải ảnh địa điểm"}
-                      >
-                        <span className="material-icons-round" style={{ fontSize: 18 }}>photo_camera</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 {/* ── Card Body with Quiz-App Refined Typography ── */}

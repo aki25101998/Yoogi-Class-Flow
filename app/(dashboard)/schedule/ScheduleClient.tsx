@@ -6,6 +6,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { addScheduleAction, updateScheduleAction, deleteScheduleAction } from './actions';
 import { useSchedule } from '@/hooks/useSchedule';
 import { useDashboardContext } from '../DashboardProvider';
+import { addBusinessDays, getBusinessDateString, parseBusinessDate } from '@/utils/date';
+import { getAttendanceHref } from '@/utils/attendance-navigation';
+import { hasWorkspacePermission } from '@/utils/auth/workspace-permissions';
 
 // UI Components
 import { PageHeader } from '@/app/components/ui/PageHeader';
@@ -50,7 +53,6 @@ function calculateMinutes(start?: string, end?: string): number {
 export default function ScheduleClient() {
   const { context } = useDashboardContext();
   const organizationId = context?.organization?.id;
-  const currentUserRole = context?.membership?.role;
 
   const { schedules = [], classes = [], coaches = [], venues = [], isLoading } = useSchedule(organizationId);
   const queryClient = useQueryClient();
@@ -59,7 +61,9 @@ export default function ScheduleClient() {
   const [viewMode, setViewMode] = useState<'daily' | 'weekly' | 'class'>('daily');
 
   // Currently selected day (0 for Sunday, 1 for Monday...)
-  const todayDayOfWeek = useMemo(() => new Date().getDay(), []);
+  const today = getBusinessDateString();
+  const todayDayOfWeek = parseBusinessDate(today).getDay();
+  const weekStart = addBusinessDays(today, -((todayDayOfWeek + 6) % 7));
   const [selectedDay, setSelectedDay] = useState<number>(todayDayOfWeek);
 
   // Filters for Admin
@@ -80,7 +84,7 @@ export default function ScheduleClient() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const isAdminOrOwner = currentUserRole === 'admin' || currentUserRole === 'owner';
+  const canManageSchedule = hasWorkspacePermission(context, 'manage_schedule');
 
   // Filtered schedules
   const filteredSchedules = useMemo(() => {
@@ -93,26 +97,21 @@ export default function ScheduleClient() {
 
   // Compute dates for current week
   const weekDays = useMemo(() => {
-    const now = new Date();
-    const currentDay = now.getDay();
-    const distanceToMonday = (currentDay + 6) % 7;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - distanceToMonday);
-
     return DAYS_OF_WEEK.map((d, index) => {
-      const date = new Date(monday);
-      date.setDate(monday.getDate() + index);
-      const isToday = d.value === currentDay;
+      const dateKey = addBusinessDays(weekStart, index);
+      const date = parseBusinessDate(dateKey);
+      const isToday = dateKey === today;
       const count = filteredSchedules.filter((s: any) => s.day_of_week === d.value).length;
       return {
         ...d,
+        dateKey,
         dateNumber: date.getDate(),
         fullDateStr: `${date.getDate()}/${date.getMonth() + 1}`,
         isToday,
         count
       };
     });
-  }, [filteredSchedules]);
+  }, [filteredSchedules, today, weekStart]);
 
   // Overall KPIs
   const stats = useMemo(() => {
@@ -223,7 +222,7 @@ export default function ScheduleClient() {
       <PageHeader
         title="Lịch dạy tuần"
         description="Quản lý và điều phối lịch học định kỳ toàn trung tâm"
-        primaryAction={isAdminOrOwner ? (
+        primaryAction={canManageSchedule ? (
           <Button
             onClick={openAddModal}
             leftIcon={<span className="material-icons-round">calendar_today</span>}
@@ -482,7 +481,7 @@ export default function ScheduleClient() {
                     <p className={styles.emptySubtext}>
                       Chưa có lớp nào được xếp lịch định kỳ vào ngày này hoặc các ca học không khớp với bộ lọc.
                     </p>
-                    {isAdminOrOwner && (
+                    {canManageSchedule && (
                       <Button onClick={openAddModal} variant="outline" size="sm" style={{ marginTop: '8px' }}>
                         + Xếp Lịch Cho {selectedDayInfo.label}
                       </Button>
@@ -534,10 +533,10 @@ export default function ScheduleClient() {
                           </div>
 
                           {/* Admin Actions */}
-                          {isAdminOrOwner && (
+                          {canManageSchedule && (
                             <div className={styles.sessionActions}>
                               <Link
-                                href={`/attendance?classId=${s.class_id}`}
+                                href={getAttendanceHref({ date: selectedDayInfo.dateKey, scheduleId: s.id, classId: s.class_id })}
                                 className={styles.actionBtnSecondary}
                                 title="Điểm danh buổi học này"
                               >
@@ -632,7 +631,7 @@ export default function ScheduleClient() {
                                   <span>{coachDisplayName}</span>
                                 </div>
 
-                                {isAdminOrOwner && (
+                                {canManageSchedule && (
                                   <div className={styles.weekSessionActions}>
                                     <button
                                       type="button"
@@ -741,7 +740,7 @@ export default function ScheduleClient() {
                         {/* Footer Actions */}
                         <div className={styles.classCardFooter}>
                           <Link
-                            href={`/attendance?classId=${group.classId}`}
+                            href={getAttendanceHref({ classId: group.classId })}
                             className={styles.actionBtnSecondary}
                             title="Điểm danh lớp này"
                           >
@@ -749,7 +748,7 @@ export default function ScheduleClient() {
                             <span>Điểm danh</span>
                           </Link>
 
-                          {isAdminOrOwner && (
+                          {canManageSchedule && (
                             <div className={styles.classActionGroup}>
                               <button
                                 type="button"

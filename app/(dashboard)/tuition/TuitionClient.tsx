@@ -29,6 +29,7 @@ import { BatchTuitionModal } from './components/BatchTuitionModal';
 import { VietQRModal } from './components/VietQRModal';
 import { TuitionReceiptModal } from './components/TuitionReceiptModal';
 import styles from './Tuition.module.css';
+import { getBusinessDateString } from '@/utils/date';
 
 function TuitionSkeleton() {
   return (
@@ -54,24 +55,10 @@ export default function TuitionClient() {
     currentUserRole === 'owner' ||
     permissions.includes('manage_tuition');
 
-  const {
-    tuitionList,
-    students,
-    classes,
-    calculateSummary,
-    isLoading: isFetching,
-    refetch,
-  } = useTuition(organizationId);
-
   const queryClient = useQueryClient();
 
   // Current month default: YYYY-MM
-  const currentMonthStr = useMemo(() => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}`;
-  }, []);
+  const currentMonthStr = getBusinessDateString().slice(0, 7);
 
   // Multi-dimensional filters
   const [filters, setFilters] = useState<TuitionFilters>({
@@ -80,6 +67,8 @@ export default function TuitionClient() {
     status: 'all',
     search: '',
   });
+
+  const { tuitionList, students, classes, calculateSummary, isLoading: isFetching, error: tuitionError, refetch } = useTuition(organizationId, filters);
 
   // Modal visibility states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -107,30 +96,11 @@ export default function TuitionClient() {
   const [actionSuccess, setActionSuccess] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Filtered tuition list
+  // The database applies the period, class and status filters before returning rows.
   const filteredTuition = useMemo(() => {
-    return tuitionList.filter((item) => {
-      // Filter by Month
-      if (filters.month && item.due_date !== filters.month) {
-        return false;
-      }
-      // Filter by Class
-      if (filters.classId !== 'all') {
-        if (item.class_id !== filters.classId) return false;
-      }
-      // Filter by Status
-      if (filters.status !== 'all') {
-        if (item.status !== filters.status) return false;
-      }
-      // Filter by Search (student name)
-      if (filters.search.trim()) {
-        const studentName = item.students?.name?.toLowerCase() || '';
-        const searchKeyword = filters.search.trim().toLowerCase();
-        if (!studentName.includes(searchKeyword)) return false;
-      }
-      return true;
-    });
-  }, [tuitionList, filters]);
+    const term = filters.search.trim().toLowerCase();
+    return term ? tuitionList.filter(item => item.students?.name?.toLowerCase().includes(term)) : tuitionList;
+  }, [tuitionList, filters.search]);
 
   // Dynamic Bento summary calculation based on current filters
   const summary = useMemo(() => {
@@ -138,8 +108,8 @@ export default function TuitionClient() {
   }, [calculateSummary, filteredTuition]);
 
   const handleRefresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['tuition', organizationId], refetchType: 'none' });
     await refetch();
-    queryClient.invalidateQueries({ queryKey: ['tuition', organizationId] });
   };
 
   // Add single tuition submit
@@ -343,15 +313,15 @@ export default function TuitionClient() {
       />
 
       {/* 5. Main Tuition Table */}
-      {isFetching ? (
+      {tuitionError ? (
+        <EmptyState title="Không tải được học phí" description="Hãy thử tải lại danh sách." action={<Button onClick={handleRefresh}>Thử lại</Button>} />
+      ) : isFetching ? (
         <TuitionSkeleton />
       ) : filteredTuition.length === 0 ? (
         <EmptyState
           title="Không tìm thấy khoản thu nào"
           description={
-            tuitionList.length === 0
-              ? 'Chưa có khoản thu học phí nào trong hệ thống. Bấm "+ Thêm Khoản Thu" hoặc "Tạo Học Phí Cả Lớp" để khởi tạo.'
-              : 'Không có khoản thu nào phù hợp với bộ lọc hiện tại. Thử đổi tháng hoặc điều kiện tìm kiếm.'
+            'Thử đổi tháng, lớp hoặc điều kiện tìm kiếm. Bạn cũng có thể tạo khoản thu mới ở đầu trang.'
           }
           icon="receipt_long"
         />

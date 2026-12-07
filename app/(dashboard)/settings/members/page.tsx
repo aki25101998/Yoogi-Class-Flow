@@ -3,11 +3,11 @@ import { getCurrentOrganizationContext } from '@/services/organization.service';
 import MembersClient from './MembersClient';
 import { redirect } from 'next/navigation';
 
-export default async function MembersPage() {
+export default async function MembersPage({ searchParams }: { searchParams: Promise<{ invite?: string; view?: string }> }) {
   const context = await getCurrentOrganizationContext();
   
   if (!context || !context.organization) {
-    redirect('/auth/login');
+    redirect('/login');
   }
 
   // Ensure user has access
@@ -38,6 +38,7 @@ export default async function MembersPage() {
     membersQuery,
     invitationsQuery
   ]);
+  const params = await searchParams;
 
   return (
     <MembersClient 
@@ -45,6 +46,8 @@ export default async function MembersPage() {
       initialInvitations={invitations || []}
       currentUserRole={context.membership?.role}
       currentUserId={context.membership?.id}
+      openInvite={isAdminOrOwner && params.invite === '1'}
+      showCoaches={params.view === 'coaches'}
     />
   );
 }

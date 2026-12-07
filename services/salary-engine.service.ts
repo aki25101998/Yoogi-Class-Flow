@@ -37,16 +37,18 @@ const ENGINE_VERSION = '2.0.0';
 export async function calculateSessionSalary(
   sessionId: string,
   coachId: string,
-  organizationId: string
+  organizationId: string,
+  options?: { role: CoachRole; client: Awaited<ReturnType<typeof createClient>> },
 ): Promise<SalaryCalculationResult> {
-  const context = await buildSessionContext(sessionId, coachId, organizationId);
+  const supabase = options?.client ?? await createClient();
+  const context = await buildSessionContext(sessionId, coachId, organizationId, supabase, options?.role);
 
   // Don't calculate for cancelled sessions
   if (context.sessionStatus === 'cancelled') {
     return buildEmptyResult(context);
   }
 
-  const rules = await resolveApplicableRules(context);
+  const rules = await resolveApplicableRules(context, supabase);
   const prioritizedRules = applyRulePrecedence(rules);
   const filteredRules = filterByConditions(prioritizedRules, context);
 
@@ -74,24 +76,16 @@ export async function calculateMonthlyPayroll(
   const coachName = (coachData as any)?.organization_members?.profiles?.name || 'Unknown';
 
   // Fetch all sessions for this coach in the month
-  const startDate = `${month}-01`;
-  const endDate = getLastDayOfMonth(month);
-
-  const { data: sessions } = await supabase
-    .from('class_sessions')
-    .select('id, date, status, class_id, coach_id, calculated_salary, salary_config_snapshot, venue_classes(name, venue_id, venues(name))')
-    .eq('organization_id', organizationId)
-    .eq('coach_id', coachId)
-    .gte('date', startDate)
-    .lte('date', endDate)
-    .neq('status', 'cancelled')
-    .order('date', { ascending: true });
+  const { data: sessions, error: sessionError } = await supabase.rpc('read_legacy_salary_sessions', {
+    p_org_id: organizationId, p_coach_id: coachId, p_month: month,
+  });
+  if (sessionError) throw sessionError;
 
   // Calculate each session
   const sessionItems: SessionSalaryItem[] = [];
   let totalSessionSalary = 0;
 
-  for (const session of (sessions || [])) {
+  for (const session of (sessions || []).slice().reverse()) {
     // For already approved/paid sessions, use the snapshot
     if ((session.status === 'approved' || session.status === 'paid') && session.salary_config_snapshot) {
       const snapshot = session.salary_config_snapshot as SalarySnapshot;
@@ -253,10 +247,10 @@ export async function previewSalaryCalculation(
 async function buildSessionContext(
   sessionId: string,
   coachId: string,
-  organizationId: string
+  organizationId: string,
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  assignmentRole?: CoachRole,
 ): Promise<SessionContext> {
-  const supabase = await createClient();
-
   // 1. Fetch session with class and venue info
   const { data: session } = await supabase
     .from('class_sessions')
@@ -281,8 +275,8 @@ async function buildSessionContext(
   const dateObj = parseBusinessDate(sessionDate);
 
   // 2. Resolve coach role from class_coaches
-  let coachRole: CoachRole | null = null;
-  if (session.class_id) {
+  let coachRole: CoachRole | null = assignmentRole ?? null;
+  if (!coachRole && session.class_id) {
     const { data: assignment } = await supabase
       .from('class_coaches')
       .select('role')
@@ -295,18 +289,20 @@ async function buildSessionContext(
   // 3. Count students present (present + late count; absent + excused do not)
   let studentsPresentCount = 0;
   let studentsAbsentCount = 0;
-  const { count: presentCount } = await supabase
+  const { count: presentCount, error: presentError } = await supabase
     .from('student_session_attendance')
     .select('id', { count: 'exact', head: true })
     .eq('session_id', sessionId)
     .in('status', ['present', 'late']);
+  if (presentError) throw presentError;
   studentsPresentCount = presentCount || 0;
 
-  const { count: absentCount } = await supabase
+  const { count: absentCount, error: absentError } = await supabase
     .from('student_session_attendance')
     .select('id', { count: 'exact', head: true })
     .eq('session_id', sessionId)
     .in('status', ['absent', 'excused']);
+  if (absentError) throw absentError;
   studentsAbsentCount = absentCount || 0;
 
   // 4. Revenue data (for PERCENT_REVENUE rules)
@@ -315,12 +311,14 @@ async function buildSessionContext(
   if (session.class_id) {
     // Get collected revenue for this class in the session's month
     const monthStr = sessionDate.substring(0, 7); // YYYY-MM
-    const { data: tuitionData } = await supabase
+    const { data: tuitionData, error: tuitionError } = await supabase
       .from('tuition')
       .select('amount, paid_amount')
       .eq('organization_id', organizationId)
       .eq('class_id', session.class_id)
       .eq('due_date', monthStr);
+
+    if (tuitionError) throw tuitionError;
 
     if (tuitionData && tuitionData.length > 0) {
       grossRevenue = tuitionData.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
@@ -358,18 +356,19 @@ async function buildSessionContext(
  * Fetch all active rules that could potentially apply to this session context.
  * Resolves rules from: organization-wide, venue-specific, class-specific, coach-specific, etc.
  */
-async function resolveApplicableRules(context: SessionContext): Promise<SalaryRule[]> {
-  const supabase = await createClient();
+async function resolveApplicableRules(context: SessionContext, client?: Awaited<ReturnType<typeof createClient>>): Promise<SalaryRule[]> {
+  const supabase = client ?? await createClient();
   const sessionDate = context.date;
 
   // Fetch all active rules for this organization within the effective period
-  const { data: allRules } = await supabase
+  const { data: allRules, error } = await supabase
     .from('salary_rules')
     .select('*, salary_rule_tiers(*)')
     .eq('organization_id', context.organizationId)
     .eq('status', 'active')
     .lte('effective_from', sessionDate)
     .or(`effective_to.is.null,effective_to.gte.${sessionDate}`);
+  if (error) throw error;
 
   if (!allRules || allRules.length === 0) return [];
 
@@ -672,22 +671,26 @@ function meetsMonthlyBonusCondition(rule: SalaryRule, _context: SessionContext):
 // INTERNAL — Fixed Monthly Salary
 // ============================================================
 
-async function calculateFixedMonthlySalary(
+export async function calculateFixedMonthlySalary(
   coachId: string,
   organizationId: string,
-  month: string
+  month: string,
+  client?: Awaited<ReturnType<typeof createClient>>,
 ): Promise<number> {
-  const supabase = await createClient();
+  const supabase = client ?? await createClient();
   const dateStr = `${month}-15`; // Mid-month for effective date check
 
-  const { data: rules } = await supabase
+  const { data: rules, error } = await supabase
     .from('salary_rules')
     .select('*')
     .eq('organization_id', organizationId)
     .eq('calculation_type', 'FIXED_MONTHLY')
     .eq('status', 'active')
     .lte('effective_from', dateStr)
-    .or(`effective_to.is.null,effective_to.gte.${dateStr}`);
+    .or(`effective_to.is.null,effective_to.gte.${dateStr}`)
+    .order('priority', { ascending: false })
+    .order('id');
+  if (error) throw error;
 
   if (!rules || rules.length === 0) return 0;
 

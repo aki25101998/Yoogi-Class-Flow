@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: 'Chi tiết Địa điểm - Yoogi',
 };
 
-export default function VenueDetailsPage({ params }: { params: { venueId: string } }) {
-  return <VenueDetailsClient venueId={params.venueId} />;
+export default async function VenueDetailsPage({ params }: { params: Promise<{ venueId: string }> }) {
+  const { venueId } = await params;
+  return <VenueDetailsClient venueId={venueId} />;
 }

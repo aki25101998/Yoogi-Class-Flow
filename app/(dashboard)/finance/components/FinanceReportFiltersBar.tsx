@@ -12,6 +12,7 @@ interface FinanceReportFiltersBarProps {
   onVenueChange: (venueId: string) => void;
   onCustomDateChange: (start: string, end: string) => void;
   onExportExcel: () => void;
+  canExport: boolean;
   onPrint: () => void;
 }
 
@@ -32,6 +33,7 @@ export function FinanceReportFiltersBar({
   onVenueChange,
   onCustomDateChange,
   onExportExcel,
+  canExport,
   onPrint,
 }: FinanceReportFiltersBarProps) {
   return (
@@ -91,6 +93,7 @@ export function FinanceReportFiltersBar({
               type="button"
               className={`${styles.actionBtn} ${styles.exportBtn}`}
               onClick={onExportExcel}
+              disabled={!canExport}
               title="Xuất file Excel báo cáo lãi lỗ P&L"
             >
               <span className="material-icons-round" style={{ fontSize: '18px' }}>

@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { useDashboardContext } from '../DashboardProvider';
 import { useVenues } from '@/hooks/useVenues';
 import { useFinancialReport } from '@/hooks/useFinancialReport';
-import { exportPnLToExcel } from '@/utils/exportPnLExcel';
 import type { FinancialReportFilters } from '@/types/financeReport';
 import type { TimeRangePreset } from '@/types/finance';
 
@@ -68,6 +67,8 @@ export default function FinanceReportsClient({ organizationId: propOrgId }: Fina
   });
 
   const { data, isLoading, error } = useFinancialReport(organizationId, filters);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const handlePresetChange = (preset: TimeRangePreset) => {
     setFilters((prev) => ({
@@ -92,10 +93,18 @@ export default function FinanceReportsClient({ organizationId: propOrgId }: Fina
     }));
   };
 
-  const handleExportExcel = () => {
-    if (!data) return;
-    const orgName = context?.organization?.name || 'Yoogi Class Flow';
-    exportPnLToExcel(data, orgName);
+  const handleExportExcel = async () => {
+    if (!data || exporting) return;
+    setExporting(true);
+    setExportError('');
+    try {
+      const { exportPnLToExcel } = await import('@/utils/exportPnLExcel');
+      exportPnLToExcel(data, context?.organization?.name || 'Yoogi Class Flow');
+    } catch {
+      setExportError('Không xuất được báo cáo Excel. Hãy thử lại.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handlePrint = () => {
@@ -116,8 +125,10 @@ export default function FinanceReportsClient({ organizationId: propOrgId }: Fina
         onVenueChange={handleVenueChange}
         onCustomDateChange={handleCustomDateChange}
         onExportExcel={handleExportExcel}
+        canExport={!!data && !exporting}
         onPrint={handlePrint}
       />
+      {exportError && <p role="alert" className="text-danger">{exportError}</p>}
 
       {/* 2. Loading / Error / Data States */}
       {error ? (

@@ -52,6 +52,7 @@ Yoogi Class Flow là hệ thống quản lý trung tâm/lớp học toàn diện
 
 Dự án ưu tiên tái sử dụng components (`src/app/components/ui/`) và hooks (trong `hooks/`), giao tiếp với Backend qua Server Actions (`actions.ts`) kết hợp `useQuery` trên client. Các thay đổi database cần kèm theo SQL Migration.
 
-1. `npm install`
-2. Cấu hình biến môi trường Supabase trong `.env.local`
-3. Chạy môi trường dev: `npm run dev`
+1. Dùng Node.js 24 và chạy `npm ci`.
+2. Tạo `.env.local` từ [mẫu cấu hình](.env.template) và điền thông tin Supabase của môi trường phát triển.
+3. Dựng database theo [hướng dẫn migration](database/README.md).
+4. Khởi động với `npm run dev`. Chạy `npm run lint`, `npm run typecheck` và `npm test` trước khi bàn giao thay đổi.

@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+const rebuild = new URL('../rebuild/', import.meta.url);
+
+test('the migration manifest rebuilds and records each coach independently', async () => {
+  const manifest = await readFile(new URL('manifest.txt', rebuild), 'utf8');
+  const entries = manifest.trim().split(/\r?\n/);
+  const migrations = entries.filter(line => !line.startsWith('#'));
+  const superseded = entries.flatMap(line => /^# superseded: (\S+\.sql)/.exec(line)?.[1] ?? []);
+  const listedFiles = (await readdir(rebuild)).filter(file => file.endsWith('.sql')).sort();
+  assert.deepEqual([...migrations, ...superseded].sort(), listedFiles);
+
+  const db = new PGlite();
+  try {
+    // Supabase owns these roles and schemas. The fixtures are only for this in-memory test.
+    await db.exec(`
+      CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE ROLE service_role;
+      CREATE SCHEMA auth;
+      CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+        SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      GRANT USAGE ON SCHEMA auth TO authenticated, anon;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
+      CREATE SCHEMA storage;
+      CREATE TABLE storage.buckets (id text PRIMARY KEY, name text, public boolean);
+      CREATE TABLE storage.objects (bucket_id text);
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    `);
+
+    for (const migration of migrations) {
+      const sql = await readFile(new URL(migration, rebuild), 'utf8');
+      try {
+        await db.exec(sql);
+      } catch (cause) {
+        throw new Error(`Migration ${migration} failed: ${cause.message}`, { cause });
+      }
+    }
+
+    const { rows } = await db.query(`
+      SELECT to_regclass('public.class_sessions') IS NOT NULL AS sessions,
+             to_regclass('public.session_coaches') IS NOT NULL AS assignments,
+             to_regclass('public.payroll_payments') IS NOT NULL AS payments
+    `);
+    assert.deepEqual(rows, [{ sessions: true, assignments: true, payments: true }]);
+    const { rows: relationHints } = await db.query(`SELECT conname FROM pg_constraint WHERE conrelid = 'public.class_sessions'::regclass
+      AND conname IN ('teacher_salary_sessions_organization_id_coach_id_fkey', 'class_sessions_original_coach_id_fkey')`);
+    assert.equal(relationHints.length, 2);
+
+    const fixture = (await db.query(`
+      WITH staff AS (
+        INSERT INTO auth.users (id, email) VALUES
+          (gen_random_uuid(), 'coach-a@example.invalid'),
+          (gen_random_uuid(), 'coach-b@example.invalid'),
+          (gen_random_uuid(), 'owner@example.invalid') RETURNING *
+      )
+      INSERT INTO public.profiles (auth_user_id, email, name)
+      SELECT id, email, split_part(email, '@', 1) FROM staff RETURNING id, auth_user_id, name
+    `)).rows;
+    const owner = fixture.find(person => person.name === 'owner');
+    const org = (await db.query(`INSERT INTO public.organizations (name, owner_id) VALUES ('Test studio', $1) RETURNING id`, [owner.id])).rows[0].id;
+    const venue = (await db.query(`INSERT INTO public.venues (organization_id, name) VALUES ($1, 'Test venue') RETURNING id`, [org])).rows[0].id;
+    const classId = (await db.query(`INSERT INTO public.venue_classes (organization_id, venue_id, name) VALUES ($1, $2, 'Test class') RETURNING id`, [org, venue])).rows[0].id;
+    const coaches = [];
+    for (const person of fixture) {
+      const role = person.name === 'owner' ? 'owner' : 'assistant_coach';
+      const member = (await db.query(`INSERT INTO public.organization_members (organization_id, user_id, role) VALUES ($1, $2, $3) RETURNING id`, [org, person.id, role])).rows[0].id;
+      if (role === 'owner') continue;
+      const coach = (await db.query(`INSERT INTO public.coaches (organization_id, organization_member_id) VALUES ($1, $2) RETURNING id`, [org, member])).rows[0].id;
+      coaches.push({ coach, auth: person.auth_user_id });
+    }
+    const planned = (await db.query(`
+      WITH slot AS (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '5 minutes' AS start_at)
+      INSERT INTO public.schedules (organization_id, coach_id, venue_id, class_id, day_of_week, start_time, end_time)
+      SELECT $1, $2, $3, $4, extract(dow FROM start_at)::integer, to_char(start_at, 'HH24:MI'),
+             to_char(start_at + interval '1 hour', 'HH24:MI') FROM slot
+      RETURNING id, day_of_week, start_time, end_time, (SELECT start_at::date::text FROM slot) AS date
+    `, [org, coaches[0].coach, venue, classId])).rows[0];
+    await db.query(`INSERT INTO public.schedule_coaches (organization_id, schedule_id, coach_id, role)
+      VALUES ($1, $2, $3, 'HEAD_COACH'), ($1, $2, $4, 'ASSISTANT_COACH')`, [org, planned.id, coaches[0].coach, coaches[1].coach]);
+    await db.query('UPDATE public.schedules SET effective_from = $2, effective_until = $2 WHERE id = $1', [planned.id, planned.date]);
+
+    await db.exec('SET ROLE authenticated');
+    const setActor = ({ auth }) => db.query(`SELECT set_config('request.jwt.claim.sub', $1, false)`, [auth]);
+    const record = async (operation) => (await db.query(`SELECT public.record_coach_attendance($1, $2, $3, $4, NULL, $5) AS result`,
+      [org, classId, planned.date, planned.id, operation])).rows[0].result;
+
+    await setActor(coaches[0]);
+    await assert.rejects(record('check_out'), /check-in trước/);
+    const first = await record('check_in');
+    assert.deepEqual(await record('check_in'), first);
+
+    await setActor(coaches[1]);
+    const second = await record('check_in');
+    assert.equal(first.session_id, second.session_id);
+    assert.ok(second.check_in_at);
+    const finished = await record('check_out');
+    assert.deepEqual(await record('check_out'), finished);
+    assert.ok(finished.check_out_at);
+    assert.deepEqual((await db.query(`SELECT coach_id FROM public.session_coaches WHERE session_id = $1`, [first.session_id])).rows,
+      [{ coach_id: coaches[1].coach }]);
+
+    await setActor(coaches[0]);
+    assert.deepEqual(await record('check_in'), first);
+    await assert.rejects(db.query('SELECT calculated_salary FROM public.class_sessions'), /permission denied/);
+    await record('check_out');
+    await db.exec('RESET ROLE');
+    const events = (await db.query('SELECT event_type, count(*)::int AS count FROM public.coach_attendance_events GROUP BY event_type ORDER BY event_type')).rows;
+    assert.deepEqual(events, [{ event_type: 'check_in', count: 2 }, { event_type: 'check_out', count: 2 }]);
+
+    const month = planned.date.slice(0, 7);
+    const assignments = (await db.query(`SELECT id, coach_id, revision FROM public.session_coaches WHERE session_id = $1`, [first.session_id])).rows;
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    await db.query('SELECT public.activate_coach_payroll($1, $2)', [org, month]);
+    const allowance = (await db.query(`SELECT public.create_period_salary_adjustment($1, $2, $3,
+      'ALLOWANCE', 50000, 'Travel allowance', NULL, gen_random_uuid()) AS id`, [org, month, coaches[0].coach])).rows[0];
+    for (const assignment of assignments) {
+      await db.query(`SELECT public.review_coach_attendance($1, $2, $3, 'approve', 'checked_in', NULL, NULL, NULL)`,
+        [org, assignment.id, assignment.revision]);
+    }
+    await assert.rejects(db.query(`SELECT public.save_recurring_schedule($1, NULL, $2, $3, ARRAY[$4::integer],
+      $5::time, $6::time, ARRAY[$7::uuid], NULL, NULL, false)`,
+    [org, classId, venue, planned.day_of_week, planned.start_time, planned.end_time, coaches[0].coach]), /trùng giờ/);
+
+    await db.query(`SELECT public.save_recurring_schedule($1, NULL, $2, $3, ARRAY[$4::integer],
+      $5::time, $5::time + interval '1 hour', ARRAY[$6::uuid], $7, $7, false)`,
+    [org, classId, venue, planned.day_of_week, planned.end_time, coaches[1].coach, planned.date]);
+
+    const lines = assignments.map(assignment => ({
+      kind: 'SESSION', coach_id: assignment.coach_id, assignment_id: assignment.id, label: 'Class', snapshot: {},
+      amount: assignment.coach_id === coaches[0].coach ? 200_000 : 120_000,
+      attendance_revision: 0, assignment_revision: assignment.revision + 1,
+    }));
+    lines.push({ kind: 'ADJUSTMENT', coach_id: coaches[0].coach, adjustment_id: allowance.id, label: 'Travel allowance', snapshot: {}, amount: 50_000 });
+    await db.exec('RESET ROLE; SET ROLE service_role;');
+    await db.query('SELECT public.store_coach_payroll_draft($1, $2, $3, $4::jsonb)', [org, month, owner.id, JSON.stringify(lines)]);
+    await db.exec('RESET ROLE; SET ROLE authenticated;');
+    await assert.rejects(db.query('SELECT public.close_coach_payroll_period($1, $2)', [org, month]), /Còn ca theo lịch/);
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE public.schedules SET status = 'inactive' WHERE organization_id = $1 AND id <> $2`, [org, planned.id]);
+    await db.exec('SET ROLE authenticated');
+    const periodId = (await db.query('SELECT public.close_coach_payroll_period($1, $2) AS id', [org, month])).rows[0].id;
+
+    const pay = async (coach) => (await db.query("SELECT public.disburse_coach_payroll($1, $2, $3, 'Bank receipt') AS result", [org, month, coach])).rows[0].result;
+    const firstPayment = await pay(coaches[0].coach);
+    assert.equal(firstPayment.amount, 250_000);
+    assert.deepEqual(await pay(coaches[0].coach), firstPayment);
+    assert.equal((await pay(coaches[1].coach)).amount, 120_000);
+    assert.deepEqual((await db.query('SELECT public.reconcile_coach_payroll($1, $2) AS result', [org, periodId])).rows[0].result,
+      { recorded: 370_000, ledger: 370_000, discrepancies: 0 });
+
+    await setActor(coaches[1]);
+    const ownLines = (await db.query('SELECT amount::int, paid FROM public.read_my_coach_payroll($1)', [org])).rows;
+    assert.deepEqual(ownLines, [{ amount: 120_000, paid: true }]);
+    await db.exec('RESET ROLE');
+    const reconciliation = (await db.query(`
+      SELECT (SELECT sum(amount)::int FROM public.coach_payroll_lines) AS lines,
+        (SELECT sum(amount)::int FROM public.payroll_payments) AS payments,
+        (SELECT sum(amount)::int FROM public.finance_transactions WHERE source_type = 'PAYROLL_PAYMENT') AS ledger,
+        (SELECT count(*)::int FROM public.payroll_payments) AS receipts
+    `)).rows[0];
+    assert.deepEqual(reconciliation, { lines: 370_000, payments: 370_000, ledger: 370_000, receipts: 2 });
+
+    const extraDate = (await db.query(`SELECT ((date_trunc('month', $1::date::timestamp) + interval '1 month')::date + n)::text AS date
+      FROM generate_series(0, 6) n WHERE extract(dow FROM (date_trunc('month', $1::date::timestamp) + interval '1 month')::date + n)
+        NOT IN ($2::integer, ($2::integer + 1) % 7) ORDER BY n LIMIT 1`, [planned.date, planned.day_of_week])).rows[0].date;
+    const requestIds = (await db.query('SELECT gen_random_uuid() AS first, gen_random_uuid() AS second')).rows[0];
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    const extra = async (request, previous, from, until) => (await db.query(`
+      SELECT public.create_extra_class_occurrence($1, $2, $3, $4, $5, ARRAY[$6::uuid], $7, 'Test rescheduling', $8, NULL, $9) AS id
+    `, [org, classId, extraDate, from, until, coaches[0].coach, request, previous ? extraDate : null, previous])).rows[0].id;
+    const extraId = await extra(requestIds.first, null, '10:00', '11:00');
+    assert.equal(await extra(requestIds.first, null, '10:00', '11:00'), extraId);
+    const movedId = await extra(requestIds.second, extraId, '11:00', '12:00');
+    assert.notEqual(extraId, movedId);
+    await db.exec('RESET ROLE');
+    assert.deepEqual((await db.query('SELECT status, rescheduled_from_id FROM public.class_sessions WHERE id = $1', [movedId])).rows[0],
+      { status: 'scheduled', rescheduled_from_id: extraId });
+    assert.deepEqual((await db.query('SELECT status FROM public.class_sessions WHERE id = $1', [extraId])).rows[0], { status: 'cancelled' });
+  } finally {
+    await db.close();
+  }
+});

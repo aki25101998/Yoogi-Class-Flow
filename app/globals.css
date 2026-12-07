@@ -478,6 +478,25 @@ body {
   background-color: var(--surface-hover);
 }
 
+.mobile-today-link {
+  margin-left: auto;
+  white-space: nowrap;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  padding: 0 var(--space-2);
+}
+
+.app-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
 /* Sidebar Overlay (Mobile) */
 .sidebar-overlay {
   display: none;
@@ -595,6 +614,7 @@ body {
   font-weight: 500;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
+  background: transparent;
 }
 
 .nav-item:hover {
@@ -701,10 +721,12 @@ body {
   
   .sidebar {
     transform: translateX(-100%);
+    visibility: hidden;
   }
   
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
   }
 }
 

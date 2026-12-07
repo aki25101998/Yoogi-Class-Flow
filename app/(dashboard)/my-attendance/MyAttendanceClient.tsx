@@ -1,7 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useDashboardContext } from '../DashboardProvider';
 import { useMyAttendance } from '@/hooks/useMyAttendance';
+import { formatBusinessTime } from '@/utils/date';
+import { getAttendanceHref } from '@/utils/attendance-navigation';
 
 // UI Components
 import { PageHeader } from '@/app/components/ui/PageHeader';
@@ -21,7 +24,7 @@ export default function MyAttendanceClient() {
   if (!coachId) {
     return (
       <div className="flex-col gap-6">
-        <PageHeader title="Lịch sử điểm danh" />
+        <PageHeader title="Lịch sử chấm công" />
         <Card>
           <div className="p-6 text-danger font-medium">
             Bạn chưa được liên kết với hồ sơ HLV nào trong hệ thống.
@@ -37,8 +40,8 @@ export default function MyAttendanceClient() {
   return (
     <div className="flex-col gap-6">
       <PageHeader 
-        title="Lịch sử điểm danh" 
-        description="Lịch sử dạy và tính lương 30 buổi gần nhất"
+        title="Lịch sử chấm công"
+        description="30 ca dạy đã ghi nhận gần nhất"
       />
       
       {isLoading ? (
@@ -56,7 +59,7 @@ export default function MyAttendanceClient() {
       ) : (
         <div className={styles.listContainer}>
           <div className={styles.sectionHeader}>
-            <h3 className={styles.sectionTitle}>Lịch sử điểm danh</h3>
+            <h3 className={styles.sectionTitle}>Các ca đã ghi nhận</h3>
             <span className={styles.sectionCount}>{displaySessions.length} buổi</span>
           </div>
           <Card>
@@ -81,7 +84,11 @@ export default function MyAttendanceClient() {
                       <Tr key={s.id}>
                         <Td className="font-medium text-main whitespace-nowrap">{s.date}</Td>
                         <Td className="text-secondary text-sm">{venueName}</Td>
-                        <Td className="text-secondary text-sm">{className}</Td>
+                        <Td className="text-secondary text-sm">
+                          {s.status === 'replaced' || s.status === 'cancelled' ? className : (
+                            <Link href={getAttendanceHref({ date: s.date, sessionId: s.id })} title="Xem điểm danh học viên">{className}</Link>
+                          )}
+                        </Td>
                         <Td className="text-secondary text-sm whitespace-nowrap">
                           {timeRange ? (
                             <span>{timeRange}</span>
@@ -94,6 +101,12 @@ export default function MyAttendanceClient() {
                           {s.status === 'approved' && <Badge variant="primary">Đã được duyệt</Badge>}
                           {s.status === 'paid' && <Badge variant="success">Đã thanh toán lương</Badge>}
                           {s.status === 'cancelled' && <Badge variant="danger">Đã Hủy</Badge>}
+                          {s.status === 'replaced' && <Badge variant="warning">Đã đổi HLV</Badge>}
+                          {s.status === 'absent' && <Badge variant="danger">Vắng</Badge>}
+                          {s.status === 'excused' && <Badge variant="warning">Có phép</Badge>}
+                          {s.approval_status === 'approved' && <Badge variant="success">Đã duyệt công</Badge>}
+                          {s.approval_status === 'rejected' && <Badge variant="danger">Công bị từ chối</Badge>}
+                          {s.check_in_at && <div className="text-sm">Vào {formatBusinessTime(s.check_in_at)}{s.check_out_at && ` · Ra ${formatBusinessTime(s.check_out_at)}`}</div>}
                           {(s.status === 'pending' || s.status === 'scheduled') && <Badge variant="default">Chưa Check-in</Badge>}
                         </Td>
                       </Tr>

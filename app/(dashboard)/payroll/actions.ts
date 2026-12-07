@@ -4,6 +4,7 @@ import { createClient } from '@/utils/supabase/server';
 import { getCurrentOrganizationContext } from '@/services/organization.service';
 import { getBusinessDateString } from '@/utils/date';
 import { calculateSessionSalary, calculateMonthlyPayroll } from '@/services/salary-engine.service';
+import { hasWorkspacePermission } from '@/utils/auth/workspace-permissions';
 import { revalidatePath } from 'next/cache';
 
 /**
@@ -172,7 +173,12 @@ export async function payCoachSalaryAction(coachId: string, _amount: number, ses
  */
 export async function getMonthlyPayrollAction(coachId: string, month: string) {
   const context = await getCurrentOrganizationContext();
-  if (!context?.organization) return { success: false, error: 'Access Denied' };
+  if (!context?.organization || (!hasWorkspacePermission(context, 'view_payroll') && context.coach?.id !== coachId)) {
+    return { success: false, error: 'Bạn không có quyền xem bảng lương này.' };
+  }
+  if (context.organization.payroll_cutover_month && month >= context.organization.payroll_cutover_month) {
+    return { success: false, error: 'Hãy xem dữ liệu tháng này trong Kỳ lương HLV.' };
+  }
 
   const result = await calculateMonthlyPayroll(coachId, month, context.organization.id);
   return { success: true, result };

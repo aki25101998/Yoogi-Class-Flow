@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: 'Chi tiết Lớp học - Yoogi',
 };
 
-export default function ClassDetailsPage({ params }: { params: { venueId: string; classId: string } }) {
-  return <ClassDetailsClient venueId={params.venueId} classId={params.classId} />;
+export default async function ClassDetailsPage({ params }: { params: Promise<{ venueId: string; classId: string }> }) {
+  const { venueId, classId } = await params;
+  return <ClassDetailsClient venueId={venueId} classId={classId} />;
 }

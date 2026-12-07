@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { createClient } from '@/utils/supabase/client';
-import { TuitionItem, TuitionSummary } from '@/types/tuition';
+import { TuitionItem, TuitionSummary, TuitionFilters } from '@/types/tuition';
 
 export interface TuitionStudentSummaryItem {
   id: string;
@@ -18,7 +18,7 @@ export interface TuitionClassSummaryItem {
   status: string;
 }
 
-export function useTuition(organizationId: string | undefined) {
+export function useTuition(organizationId: string | undefined, { month, classId, status }: Pick<TuitionFilters, 'month' | 'classId' | 'status'>) {
   const supabase = createClient();
 
   const {
@@ -28,10 +28,10 @@ export function useTuition(organizationId: string | undefined) {
     error: tuitionError,
     refetch: refetchTuition,
   } = useQuery<TuitionItem[]>({
-    queryKey: ['tuition', organizationId],
+    queryKey: ['tuition', organizationId, month, classId, status],
     queryFn: async () => {
       if (!organizationId) return [];
-      const { data, error } = await supabase
+      let query = supabase
         .from('tuition')
         .select(`
           *,
@@ -39,10 +39,22 @@ export function useTuition(organizationId: string | undefined) {
           venue_classes (id, name, venue_id, default_tuition_fee)
         `)
         .eq('organization_id', organizationId)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
 
-      if (error) throw error;
-      return (data || []) as TuitionItem[];
+      if (month) query = query.eq('due_date', month);
+      if (classId !== 'all') query = query.eq('class_id', classId);
+      if (status !== 'all') query = query.eq('status', status);
+
+      const pageSize = 500;
+      const items: TuitionItem[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await query.range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        const page = (data ?? []) as TuitionItem[];
+        items.push(...page);
+        if (page.length < pageSize) return items;
+      }
     },
     enabled: !!organizationId,
   });
@@ -75,7 +87,7 @@ export function useTuition(organizationId: string | undefined) {
     error: classesError,
     refetch: refetchClasses,
   } = useQuery<TuitionClassSummaryItem[]>({
-    queryKey: ['activeClasses', organizationId],
+    queryKey: ['activeClasses', organizationId, 'tuition'],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data, error } = await supabase

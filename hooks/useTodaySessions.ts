@@ -15,6 +15,8 @@ export function useTodaySessions(organizationId: string | undefined, dateStr: st
       return await fetchTodaySessionsAction(dateStr, coachId);
     },
     enabled: !!organizationId && !!dateStr,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 
   return {

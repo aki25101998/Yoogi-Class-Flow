@@ -10,7 +10,9 @@ import { useVenues } from '@/hooks/useVenues';
 import { useDashboardContext } from '../DashboardProvider';
 import dynamic from 'next/dynamic';
 import type { FinancePaymentMethod, FinanceTransactionType, TimeRangePreset } from '@/types/finance';
-import FinanceReportsClient from './FinanceReportsClient';
+const FinanceReportsClient = dynamic(() => import('./FinanceReportsClient'), {
+  loading: () => <p role="status">Đang tải báo cáo…</p>,
+});
 
 const ExportButton = dynamic(() => import('@/app/components/excel/ExportButton').then(mod => mod.ExportButton), { ssr: false });
 import { FinanceExportDef } from '@/services/excel/definitions/finance.def';

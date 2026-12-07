@@ -1,39 +1,5 @@
 'use server';
 
-import { 
-  inviteMember, 
-  revokeInvitation, 
-  removeMember,
-  suspendMember,
-  reactivateMember,
-  changeRole
-} from '@/services/members.service';
-import { OrganizationRole } from '@/types/organization';
-
-export async function inviteMemberAction(email: string, role: OrganizationRole) {
-  return await inviteMember(email, role);
-}
-
-export async function revokeInvitationAction(id: string) {
-  return await revokeInvitation(id);
-}
-
-export async function removeMemberAction(id: string) {
-  return await removeMember(id);
-}
-
-export async function suspendMemberAction(id: string) {
-  return await suspendMember(id);
-}
-
-export async function reactivateMemberAction(id: string) {
-  return await reactivateMember(id);
-}
-
-export async function changeRoleAction(id: string, role: OrganizationRole) {
-  return await changeRole(id, role);
-}
-
 import { createClient } from '@/utils/supabase/server';
 import { getCurrentOrganizationContext } from '@/services/organization.service';
 import { revalidatePath } from 'next/cache';
@@ -95,8 +61,6 @@ export async function updateCoachFullProfileAction(
     email?: string;
     phone?: string;
     cccd?: string;
-    role?: OrganizationRole;
-    status?: string;
     photo_url?: string;
   }
 ) {

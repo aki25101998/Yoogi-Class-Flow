@@ -29,7 +29,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   // Class Modal State
   const [isClassModalOpen, setIsClassModalOpen] = useState(false);
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
-  const [classForm, setClassForm] = useState({ name: '', status: 'inactive', default_tuition_fee: 0 });
+  const [classForm, setClassForm] = useState({ name: '', status: 'active', default_tuition_fee: 0 });
 
   // Student Modal State
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
@@ -40,7 +40,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const [loading, setLoading] = useState(false);
 
   const resetForms = () => {
-    setClassForm({ name: '', status: 'inactive', default_tuition_fee: 0 });
+    setClassForm({ name: '', status: 'active', default_tuition_fee: 0 });
     setStudentForm({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
     setIsClassModalOpen(false);
     setIsStudentModalOpen(false);

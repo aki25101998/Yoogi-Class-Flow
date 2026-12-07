@@ -2,7 +2,9 @@
 
 import { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { inviteMemberAction, revokeInvitationAction, removeMemberAction, changeRoleAction } from './actions';
+import { useQueryClient } from '@tanstack/react-query';
+import { inviteMemberAction, revokeInvitationAction, removeMemberAction, changeRoleAction, reactivateMemberAction, suspendMemberAction } from './actions';
+import { useDashboardContext } from '../../DashboardProvider';
 import { OrganizationRole } from '@/types/organization';
 import { RoleBadge } from '@/app/components/ui/RoleBadge';
 import { ChangeRoleModal } from '@/app/components/ui/ChangeRoleModal';
@@ -18,20 +20,22 @@ import { EmptyState } from '@/app/components/ui/EmptyState';
 import styles from '@/app/styles/page-standard.module.css';
 import localStyles from './MembersClient.module.css';
 
-export default function MembersClient({ initialMembers, initialInvitations, currentUserRole, currentUserId }: any) {
+export default function MembersClient({ initialMembers: members, initialInvitations: invitations, currentUserRole, currentUserId, openInvite, showCoaches }: any) {
   const router = useRouter();
-  const [members, setMembers] = useState(initialMembers || []);
-  const [invitations, setInvitations] = useState(initialInvitations || []);
-  const [isInviting, setIsInviting] = useState(false);
+  const { context } = useDashboardContext();
+  const queryClient = useQueryClient();
+  const [isInviting, setIsInviting] = useState(!!openInvite);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<OrganizationRole>('assistant_coach');
   const [inviteCustomTitle, setInviteCustomTitle] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [invitationLink, setInvitationLink] = useState('');
+  const [copyMessage, setCopyMessage] = useState('');
   
   // Search & Filter
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterRole, setFilterRole] = useState<'all' | 'admins' | 'coaches' | 'invitations'>('all');
+  const [filterRole, setFilterRole] = useState<'all' | 'admins' | 'coaches' | 'invitations'>(showCoaches ? 'coaches' : 'all');
 
   // Role change state
   const [selectedMember, setSelectedMember] = useState<{ 
@@ -46,28 +50,63 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
 
   const isAdminOrOwner = currentUserRole === 'admin' || currentUserRole === 'owner';
 
+  function refreshMembers() {
+    void queryClient.invalidateQueries({ queryKey: ['coaches', context?.organization?.id] });
+    router.refresh();
+  }
+
+  async function copyInvitationLink(link: string) {
+    setInvitationLink(link);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopyMessage('Đã sao chép liên kết lời mời.');
+    } catch {
+      setCopyMessage('Chọn và sao chép liên kết bên dưới.');
+    }
+  }
+
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const res = await inviteMemberAction(email, role, inviteCustomTitle.trim() || undefined);
-    setLoading(false);
-    if (res.success) {
-      setIsInviting(false);
-      setEmail('');
-      setInviteCustomTitle('');
-      router.refresh();
-    } else {
-      setError(res.error || 'Lỗi gửi lời mời');
+    try {
+      const res = await inviteMemberAction(email, role, inviteCustomTitle.trim() || undefined);
+      if (res.success && res.invitationUrl) {
+        setInvitationLink(res.invitationUrl);
+        setCopyMessage('Đã tạo lời mời. Sao chép liên kết để gửi cho người được mời.');
+        setIsInviting(false);
+        setEmail('');
+        setInviteCustomTitle('');
+        setFilterRole('invitations');
+        setSearchTerm('');
+        refreshMembers();
+      } else {
+        setError(res.error || 'Không tạo được lời mời.');
+      }
+    } catch {
+      setError('Chưa xác nhận được lời mời. Hãy tải lại để kiểm tra.');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleRevoke = async (id: string) => {
     if (confirm('Bạn có chắc muốn thu hồi lời mời này?')) {
       setLoading(true);
-      await revokeInvitationAction(id);
-      setLoading(false);
-      router.refresh();
+      try {
+        const result = await revokeInvitationAction(id);
+        if (!result.success) {
+          setError(result.error || 'Không thu hồi được lời mời.');
+          return;
+        }
+        setInvitationLink('');
+        setCopyMessage('');
+        refreshMembers();
+      } catch {
+        setError('Chưa xác nhận được việc thu hồi lời mời.');
+      } finally {
+        setLoading(false);
+      }
     }
   };
 
@@ -77,12 +116,27 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
       const res = await removeMemberAction(id);
       setLoading(false);
       if (res.success) {
-        router.refresh();
+        refreshMembers();
       } else {
         alert(res.error || 'Lỗi khi xóa thành viên');
       }
     }
   };
+
+  async function handleMemberStatus(id: string, isSuspended: boolean) {
+    if (!isSuspended && !window.confirm('Tạm ngưng tài khoản này? Thành viên sẽ mất quyền truy cập trung tâm.')) return;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await (isSuspended ? reactivateMemberAction(id) : suspendMemberAction(id));
+      if (result.success) refreshMembers();
+      else setError(result.error || 'Không cập nhật được trạng thái tài khoản.');
+    } catch {
+      setError('Chưa xác nhận được trạng thái tài khoản.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   const handleOpenRoleModal = (member: any) => {
     if (isAdminOrOwner && member.id !== currentUserId) {
@@ -109,7 +163,7 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
     if (res.success) {
       setIsRoleModalOpen(false);
       setSelectedMember(null);
-      router.refresh();
+      refreshMembers();
     } else {
       alert(res.error || 'Lỗi khi thay đổi vai trò');
     }
@@ -155,11 +209,11 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       {/* 1. PAGE HEADER */}
       <PageHeader 
-        title="Đội ngũ & Phân quyền" 
-        description="Quản lý thành viên, phân quyền hạn và gửi lời mời tham gia trung tâm"
+        title="Đội ngũ"
+        description="Quản lý thành viên, vai trò và lời mời tham gia trung tâm"
         primaryAction={isAdminOrOwner && !isInviting ? (
           <Button 
-            onClick={() => setIsInviting(true)}
+            onClick={() => { setError(''); setIsInviting(true); }}
             leftIcon={<span className="material-icons-round">person_add</span>}
             style={{ borderRadius: 'var(--radius-full)', boxShadow: 'var(--shadow-teal-glow)' }}
           >
@@ -170,6 +224,16 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
 
       {/* 2. SUB NAVIGATION TABS */}
       <SettingsNavTabs />
+      {!isInviting && error && <p className="text-danger" role="alert">{error}</p>}
+      {invitationLink && (
+        <Card>
+          <CardContent className="flex-col gap-3">
+            <p role="status">{copyMessage}</p>
+            <Input label="Liên kết lời mời" value={invitationLink} readOnly onFocus={event => event.currentTarget.select()} />
+            <Button type="button" variant="outline" onClick={() => copyInvitationLink(invitationLink)}>Sao chép liên kết</Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* 3. OVERVIEW KPI GRID (4 CÂN ĐỐI) */}
       <div className={styles.overviewCard}>
@@ -228,7 +292,7 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
           <CardHeader style={{ padding: '18px 24px', borderBottom: '1px solid var(--border-light)', background: 'var(--surface-hover)' }}>
             <CardTitle style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1rem', fontWeight: 700 }}>
               <span className="material-icons-round" style={{ color: 'var(--primary)', fontSize: '20px' }}>person_add</span>
-              Gửi lời mời thành viên mới
+              Tạo lời mời thành viên
             </CardTitle>
           </CardHeader>
           <CardContent style={{ padding: '24px' }}>
@@ -293,7 +357,7 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
                   leftIcon={<span className="material-icons-round">send</span>}
                   style={{ borderRadius: 'var(--radius-full)' }}
                 >
-                  Gửi Lời Mời
+                  Tạo lời mời
                 </Button>
               </div>
             </form>
@@ -424,13 +488,14 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
 
                 {/* 3. Status Column */}
                 <div className={localStyles.colStatus}>
-                  <Badge variant="success">Hoạt động</Badge>
+                  <Badge variant={m.status === 'suspended' ? 'warning' : 'success'}>{m.status === 'suspended' ? 'Tạm ngưng' : 'Hoạt động'}</Badge>
                 </div>
 
                 {/* 4. Actions Column */}
                 <div className={localStyles.colActions}>
                   {isAdminOrOwner && !isSelf && !(currentUserRole === 'admin' && isOwner) && (
                     <>
+                      {!isOwner && <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => handleMemberStatus(m.id, m.status === 'suspended')}>{m.status === 'suspended' ? 'Kích hoạt lại' : 'Tạm ngưng'}</Button>}
                       <Button
                         type="button"
                         variant="outline"
@@ -484,7 +549,7 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
                     {inv.email}
                   </div>
                   <div className={localStyles.memberEmail}>
-                    Đã gửi lời mời • Chờ người dùng kích hoạt
+                    Đã tạo lời mời · Chờ người dùng chấp nhận
                   </div>
                 </div>
               </div>
@@ -505,6 +570,8 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
               {/* 4. Actions Column */}
               <div className={localStyles.colActions}>
                 {isAdminOrOwner && (
+                  <>
+                  <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => copyInvitationLink(new URL(`/invite/${inv.id}`, window.location.origin).href)}>Sao chép</Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -516,6 +583,7 @@ export default function MembersClient({ initialMembers, initialInvitations, curr
                   >
                     Thu hồi lời mời
                   </Button>
+                  </>
                 )}
               </div>
             </div>

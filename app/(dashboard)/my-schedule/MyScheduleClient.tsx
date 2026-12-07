@@ -4,6 +4,9 @@ import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useDashboardContext } from '../DashboardProvider';
 import { useMySchedule } from '@/hooks/useMySchedule';
+import { addBusinessDays, calculateDuration, getBusinessDateString, parseBusinessDate } from '@/utils/date';
+import { Badge } from '@/app/components/ui/Badge';
+import { getAttendanceHref } from '@/utils/attendance-navigation';
 
 // UI Components
 import { PageHeader } from '@/app/components/ui/PageHeader';
@@ -20,26 +23,12 @@ const DAYS_OF_WEEK = [
   { value: 0, label: 'Chủ Nhật', short: 'CN' }
 ];
 
-function calculateDuration(start?: string, end?: string): string {
-  if (!start || !end) return '';
-  const [sh, sm] = (start || '').split(':').map(Number);
-  const [eh, em] = (end || '').split(':').map(Number);
-  if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return '';
-  const diffMinutes = (eh * 60 + em) - (sh * 60 + sm);
-  if (diffMinutes <= 0) return '';
-  if (diffMinutes < 60) return `${diffMinutes} phút`;
-  const hours = Math.floor(diffMinutes / 60);
-  const mins = diffMinutes % 60;
-  return mins > 0 ? `${hours}h ${mins}p` : `${hours} giờ`;
-}
-
 function calculateMinutes(start?: string, end?: string): number {
   if (!start || !end) return 0;
   const [sh, sm] = (start || '').split(':').map(Number);
   const [eh, em] = (end || '').split(':').map(Number);
   if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return 0;
-  const diff = (eh * 60 + em) - (sh * 60 + sm);
-  return diff > 0 ? diff : 0;
+  return ((eh * 60 + em) - (sh * 60 + sm) + 1440) % 1440;
 }
 
 export default function MyScheduleClient() {
@@ -47,27 +36,22 @@ export default function MyScheduleClient() {
   const organizationId = context?.organization?.id;
   const coachId = context?.coach?.id;
 
-  const { schedules = [], isLoading } = useMySchedule(organizationId, coachId);
+  const today = getBusinessDateString();
+  const todayDayOfWeek = parseBusinessDate(today).getDay();
+  const weekStart = addBusinessDays(today, -(todayDayOfWeek + 6) % 7);
+  const { schedules, isLoading, error } = useMySchedule(organizationId, coachId, weekStart);
 
-  // View mode: 'daily' (default) | 'weekly' | 'class'
-  const [viewMode, setViewMode] = useState<'daily' | 'weekly' | 'class'>('daily');
+  // View mode: 'daily' (default) | 'weekly'
+  const [viewMode, setViewMode] = useState<'daily' | 'weekly'>('daily');
 
   // Currently selected day (0 for Sunday, 1 for Monday...)
-  const todayDayOfWeek = useMemo(() => new Date().getDay(), []);
   const [selectedDay, setSelectedDay] = useState<number>(todayDayOfWeek);
 
   // Compute dates for current week
   const weekDays = useMemo(() => {
-    const now = new Date();
-    const currentDay = now.getDay();
-    const distanceToMonday = (currentDay + 6) % 7;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - distanceToMonday);
-
     return DAYS_OF_WEEK.map((d, index) => {
-      const date = new Date(monday);
-      date.setDate(monday.getDate() + index);
-      const isToday = d.value === currentDay;
+      const date = parseBusinessDate(addBusinessDays(weekStart, index));
+      const isToday = d.value === todayDayOfWeek;
       const count = (schedules || []).filter((s: any) => s.day_of_week === d.value).length;
       return {
         ...d,
@@ -77,43 +61,19 @@ export default function MyScheduleClient() {
         count
       };
     });
-  }, [schedules]);
+  }, [schedules, weekStart, todayDayOfWeek]);
 
   // Overall KPIs
   const stats = useMemo(() => {
-    const totalSessions = (schedules || []).length;
-    const totalMinutes = (schedules || []).reduce((acc: number, s: any) => {
+    const active = schedules.filter(s => s.status !== 'cancelled' && s.status !== 'replaced');
+    const totalSessions = active.length;
+    const totalMinutes = active.reduce((acc, s) => {
       return acc + calculateMinutes(s.start_time, s.end_time);
     }, 0);
     const totalHours = (totalMinutes / 60).toFixed(1).replace('.0', '');
-    const uniqueClasses = new Set((schedules || []).map((s: any) => s.class_id)).size;
+    const uniqueClasses = new Set(active.map(s => s.class_id)).size;
 
     return { totalSessions, totalHours, uniqueClasses };
-  }, [schedules]);
-
-  // Group by Class for 'class' view
-  const classGroups = useMemo(() => {
-    const map = new Map<string, any>();
-    (schedules || []).forEach((s: any) => {
-      const classId = s.class_id;
-      if (!map.has(classId)) {
-        map.set(classId, {
-          classId,
-          className: s.venue_classes?.name || 'Lớp học',
-          venueName: s.venues?.name || 'Trụ sở chính',
-          venueId: s.venue_id,
-          startTime: s.start_time,
-          endTime: s.end_time,
-          days: new Set<number>([s.day_of_week]),
-          sessions: [s]
-        });
-      } else {
-        const existing = map.get(classId);
-        existing.days.add(s.day_of_week);
-        existing.sessions.push(s);
-      }
-    });
-    return Array.from(map.values());
   }, [schedules]);
 
   // Schedules for selected day in 'daily' view
@@ -146,7 +106,7 @@ export default function MyScheduleClient() {
       <div className={styles.headerRow}>
         <PageHeader 
           title="Lịch dạy của tôi" 
-          description="Lịch giảng dạy cố định hàng tuần được phân công cho bạn"
+          description="Ca dạy và thay đổi phân công trong tuần này"
         />
 
         {/* View Switcher Capsule */}
@@ -168,18 +128,9 @@ export default function MyScheduleClient() {
             title="Xem toàn cảnh 7 ngày trong tuần"
           >
             <span className={`material-icons-round ${styles.switchIcon}`}>grid_view</span>
-            <span>Lưới tuần</span>
+            <span>Cả tuần</span>
           </button>
 
-          <button
-            type="button"
-            className={`${styles.switchBtn} ${viewMode === 'class' ? styles.switchBtnActive : ''}`}
-            onClick={() => setViewMode('class')}
-            title="Gom nhóm theo từng lớp học phụ trách"
-          >
-            <span className={`material-icons-round ${styles.switchIcon}`}>school</span>
-            <span>Theo lớp</span>
-          </button>
         </div>
       </div>
 
@@ -199,7 +150,7 @@ export default function MyScheduleClient() {
         </div>
       </div>
 
-      {isLoading ? (
+      {error ? <p role="alert" className="text-danger">Không tải được lịch dạy. Vui lòng thử lại.</p> : isLoading ? (
         <Card>
           <CardContent className="p-8 text-center text-muted">
             <div className="flex flex-col items-center gap-3">
@@ -314,7 +265,9 @@ export default function MyScheduleClient() {
                                   <span className="material-icons-round">place</span>
                                   NƠI DẠY
                                 </span>
-                                <span className={styles.roleChip}>HLV Phụ trách</span>
+                                {s.status === 'cancelled' ? <Badge variant="danger">Đã hủy</Badge>
+                                  : s.status === 'replaced' ? <Badge variant="warning">Đã đổi HLV</Badge>
+                                  : s.isSubstitute ? <Badge variant="info">Dạy thay</Badge> : null}
                               </div>
                               <div className={styles.sessionVenueTitle}>
                                 <span>{s.venues?.name || 'Trụ sở chính'}</span>
@@ -324,7 +277,7 @@ export default function MyScheduleClient() {
                                   <span>🥋</span>
                                   <span>{displayName}</span>
                                 </span>
-                                <span className={styles.scheduleTypeTag}>• Lịch định kỳ</span>
+                                <span className={styles.scheduleTypeTag}>{s.schedule_id ? 'Lịch định kỳ' : 'Ca phát sinh'}</span>
                               </div>
                             </div>
                           </div>
@@ -339,13 +292,13 @@ export default function MyScheduleClient() {
                                 <span>Xem lớp</span>
                               </Link>
                             )}
-                            <Link
-                              href={`/attendance?classId=${s.class_id || ''}`}
+                            {s.session_id && s.status === 'checked_in' && <Link
+                              href={getAttendanceHref({ date: s.date, sessionId: s.session_id, scheduleId: s.schedule_id, classId: s.class_id })}
                               className={styles.actionBtnPrimary}
                             >
                               <span className="material-icons-round text-sm">fact_check</span>
                               <span>Điểm danh học viên →</span>
-                            </Link>
+                            </Link>}
                           </div>
                         </div>
                       );
@@ -407,6 +360,9 @@ export default function MyScheduleClient() {
                                   <span>🥋</span>
                                   <span>{displayName}</span>
                                 </div>
+                                {s.status === 'cancelled' && <Badge variant="danger">Đã hủy</Badge>}
+                                {s.status === 'replaced' && <Badge variant="warning">Đã đổi HLV</Badge>}
+                                {s.isSubstitute && s.status !== 'replaced' && <Badge variant="info">Dạy thay</Badge>}
                               </div>
                             );
                           })
@@ -419,96 +375,6 @@ export default function MyScheduleClient() {
             </div>
           )}
 
-          {/* ======================================================= */}
-          {/* VIEW MODE 3: THEO LỚP HỌC (CLASS BENTO CARDS)          */}
-          {/* ======================================================= */}
-          {viewMode === 'class' && (
-            <div className={styles.classBentoGrid}>
-              {classGroups.length === 0 ? (
-                <Card className="col-span-full">
-                  <CardContent className="p-8 text-center text-muted">
-                    Bạn hiện chưa được phân công phụ trách lớp học nào.
-                  </CardContent>
-                </Card>
-              ) : (
-                classGroups.map(cg => {
-                  const durationStr = calculateDuration(cg.startTime, cg.endTime);
-                  const rawName = cg.className || 'Lớp võ thuật';
-                  const displayName = rawName.toLowerCase().startsWith('lớp') ? rawName : `Lớp ${rawName}`;
-
-                  return (
-                    <div key={cg.classId} className={styles.classBentoCard}>
-                      <div className={styles.classCardHeader}>
-                        <div className={styles.classCardCategoryRow}>
-                          <span className={styles.venueBadge}>
-                            <span className="material-icons-round">place</span>
-                            NƠI DẠY
-                          </span>
-                          <span className={styles.classFreqBadge}>
-                            {cg.days.size} buổi / tuần
-                          </span>
-                        </div>
-                        <h4 className={styles.classCardVenueTitle}>
-                          {cg.venueName}
-                        </h4>
-                        <div className={styles.classCardClassRow}>
-                          <span className={styles.classSubChip}>
-                            <span>🥋</span>
-                            <span>{displayName}</span>
-                          </span>
-                          <span className={styles.scheduleTypeTag}>• Lớp phụ trách</span>
-                        </div>
-                      </div>
-
-                      <div className={styles.classTimeBanner}>
-                        <div className={styles.classTimeText}>
-                          <span className="material-icons-round text-primary text-sm">schedule</span>
-                          <span>{cg.startTime} - {cg.endTime}</span>
-                        </div>
-                        {durationStr && (
-                          <span className={styles.classDurationText}>{durationStr}</span>
-                        )}
-                      </div>
-
-                      <div className={styles.classDaysSection}>
-                        <div className={styles.classDaysLabel}>Lịch học trong tuần:</div>
-                        <div className={styles.classDaysList}>
-                          {DAYS_OF_WEEK.map(d => {
-                            const isClassDay = cg.days.has(d.value);
-                            return (
-                              <span
-                                key={d.value}
-                                className={`${styles.dayChip} ${isClassDay ? styles.dayChipActive : styles.dayChipInactive}`}
-                              >
-                                {d.short}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className={styles.classCardFooter}>
-                        <Link
-                          href={`/training/${cg.venueId}`}
-                          className={styles.classActionLinkNeutral}
-                        >
-                          <span className="material-icons-round text-sm">info</span>
-                          <span>Chi tiết lớp</span>
-                        </Link>
-                        <Link
-                          href={`/attendance?classId=${cg.classId}`}
-                          className={styles.classActionLinkAccent}
-                        >
-                          <span>Điểm danh lớp</span>
-                          <span className="material-icons-round text-sm">arrow_forward</span>
-                        </Link>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
         </>
       )}
     </div>

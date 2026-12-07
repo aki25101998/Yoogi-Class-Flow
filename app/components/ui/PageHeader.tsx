@@ -8,7 +8,7 @@ interface PageHeaderProps {
 
 export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, primaryAction }) => {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-3)' }}>
+    <div className="app-page-header">
       <div>
         <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--text-main)', marginBottom: 'var(--space-1)' }}>
           {title}
@@ -20,7 +20,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, prim
         )}
       </div>
       {primaryAction && (
-        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           {primaryAction}
         </div>
       )}

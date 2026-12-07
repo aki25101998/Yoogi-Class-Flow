@@ -1,19 +1,23 @@
-# Cấu trúc Database
+# Cấu trúc và triển khai database
 
-Thư mục này chứa các file SQL để khởi tạo các bảng trong Supabase.
+Các migration ứng dụng nằm trong [`rebuild/`](rebuild/). Trên Supabase staging trống, áp dụng các tệp theo [`rebuild/manifest.txt`](rebuild/manifest.txt). Manifest ghi đúng thứ tự phụ thuộc, bao gồm hai cặp tiền tố `022` và `026`. Bảng đai `013` phải có trước bảng học viên `006`. Chính sách trong `027` đã có ở `011` nên không cần chạy lại khi dựng mới.
 
-Để đảm bảo dữ liệu không bị xóa hoặc ghi đè, các câu lệnh tạo bảng đều sử dụng `CREATE TABLE IF NOT EXISTS`. Điều này có nghĩa là nếu bảng đã tồn tại, nó sẽ không làm gì cả, bảo toàn dữ liệu của bạn.
+`035` cài hàm nạp dữ liệu mẫu và có lệnh tự chạy chọn tổ chức hiện có. Dùng manifest trên database trống. Để kiểm thử có dữ liệu, tạo tổ chức và tài khoản thử nghiệm riêng sau khi hoàn tất migration. Với database đã vận hành, xác nhận migration đã áp dụng, tạo bản sao phục vụ diễn tập, rồi chỉ chạy các migration mới chưa áp dụng.
 
-## Thứ tự chạy file SQL
-Khi bạn thiết lập dự án mới hoặc cập nhật schema, hãy chạy các file theo thứ tự đánh số để tránh lỗi khóa ngoại (Foreign Key):
+## Kiểm tra trên máy phát triển
 
-1. `01_coaches.sql`
-2. `02_venues.sql`
-3. `03_venue_coaches.sql`
-4. `04_venue_classes.sql`
-5. `05_schedules.sql`
-6. `06_attendance.sql`
-7. `07_teacher_salaries.sql`
-8. `08_teacher_salary_sessions.sql`
-9. `09_student_attendance.sql`
-10. `10_rls_policies.sql` (Cấu hình bảo mật RLS)
+```sh
+npm ci
+npm test
+```
+
+Bộ kiểm thử dựng PostgreSQL tạm trong bộ nhớ với fixture cho `auth` và `storage`. Nó kiểm tra được SQL, ràng buộc và chính sách ứng dụng. Kết nối PostgREST, đăng nhập OAuth và quyền thực tế với người dùng Supabase cần được kiểm tra trên staging.
+
+## Cập nhật luồng chấm công HLV
+
+1. Chạy kiểm tra trên bản sao có dữ liệu lịch sử và sao lưu môi trường mục tiêu.
+2. Áp `046_coach_attendance.sql` trở lên trước khi phát hành ứng dụng tương ứng. Thay đổi ghi công yêu cầu migration vì mọi thao tác đi qua RPC có phân quyền.
+3. Xác nhận hai HLV có thể vào/ra độc lập trên cùng ca và giữ nguyên giờ khi gửi lại. Xác nhận ca cùng lớp nhưng khác giờ được tách đúng.
+4. Đối soát số lượng bản ghi cũ và tổng thanh toán đã ghi nhận. Các mốc thời gian dùng chung lịch sử vẫn ở bảng ca để đối chiếu. Giờ cá nhân mới phát sinh trong phân công HLV-ca.
+
+Xem [hướng dẫn chạy thử trên staging](../docs/architecture/coach-attendance-pilot.md) để nghiệm thu luồng HLV, duyệt công, kỳ lương và sổ quỹ.

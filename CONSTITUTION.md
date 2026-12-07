@@ -1,7 +1,7 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 1.9.7  
-> **Cập nhật lần cuối:** 2026-11-06  
+> **Phiên bản:** 1.9.8<br>
+> **Cập nhật lần cuối:** 2026-12-07<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
 ---
@@ -48,8 +48,8 @@
 
 | Thành phần | Công nghệ | Phiên bản |
 |---|---|---|
-| Framework | Next.js (App Router) | 14.x |
-| UI Library | React | 18.x |
+| Framework | Next.js (App Router) | 16.x |
+| UI Library | React | 19.x |
 | Language | TypeScript | 5.x |
 | Database | Supabase (PostgreSQL) | - |
 | Auth | Supabase Auth | - |
@@ -105,7 +105,7 @@
 │   ├── auth/                  # Auth helpers (requireAuth, requirePermission)
 │   ├── supabase/              # Supabase client (server + client + middleware)
 │   ├── date.ts                # Business date utilities (timezone-aware)
-│   └── prefetch.ts            # Route prefetch strategies
+│   └── attendance-navigation.ts # Điều hướng điểm danh theo ngày và mã ca
 ├── types/                     # TypeScript type definitions
 ├── database/rebuild/          # SQL migrations (sequential, immutable)
 └── middleware.ts              # Supabase session management
@@ -381,12 +381,11 @@ defaultOptions: {
 
 ### 6.5 Prefetch & Performance Optimization Strategy
 
-Route & Data prefetch được triển khai đa tầng nhằm mang lại tốc độ chuyển tab tức thì (Instant Navigation ~0ms delay):
-1. **Next.js `<Link prefetch={true}>`:** Kích hoạt tải trước toàn bộ JS chunk và route payload trong Sidebar.
-2. **Fast-path Session Check (`middleware.ts`):** Kiểm tra JWT expiry cục bộ, bỏ qua cuộc gọi mạng `supabase.auth.getUser()` đối với prefetch requests và các phiên đăng nhập còn hạn (> 60s), giúp giảm thời gian phản hồi RSC từ ~400ms xuống < 10ms.
-3. **Comprehensive React Query Prefetch (`utils/prefetch.ts`):** Hỗ trợ đầy đủ tất cả các tab chính: `/dashboard`, `/coaches`, `/training`, `/schedule`, `/students`, `/tuition`, `/payroll`, `/finance`, `/attendance`.
-4. **Idle Background Cache Warming (`Sidebar.tsx`):** Tự động prefetch ngầm các route trọng điểm 1.5s sau khi vào Dashboard, đảm bảo dữ liệu sẵn sàng trong cache trước khi người dùng click.
-5. **Tối ưu hóa Database Queries:** Thay thế các query nặng/unbounded (như đếm chuyên cần học viên dùng `count: exact, head: true` thay vì tải hàng nghìn record; Dashboard dùng query HLV tinh gọn thay vì tải toàn bộ lớp/học viên/địa điểm).
+1. **Điều hướng và dữ liệu:** Sidebar tải trang và dữ liệu khi người dùng mở mục. Cache React Query dùng chung trong workspace, với khóa phân biệt các truy vấn lấy bộ cột khác nhau.
+2. **Phiên đăng nhập:** `proxy.ts` kiểm tra hạn phiên cục bộ để tránh yêu cầu xác thực dư thừa khi phiên còn hạn.
+3. **Lịch và chấm công:** Dữ liệu lịch dùng `staleTime` 30 giây và tải lại khi quay về tab nếu cache đã cũ.
+4. **Danh sách lớn:** Học viên lọc và phân trang ở cơ sở dữ liệu. Học phí dùng bộ lọc kỳ học, lớp và trạng thái khi truy vấn. Danh sách đầy đủ cho Excel tải theo yêu cầu.
+5. **Báo cáo và Excel:** Tab Sổ quỹ tải báo cáo khi mở và tải thư viện Excel khi bấm xuất.
 
 ---
 
@@ -477,6 +476,8 @@ interface SalarySnapshot {
 
 ## 9. HỆ THỐNG BUỔI HỌC & ĐIỂM DANH
 
+Từ migration `046` trở đi, ca định kỳ dùng khóa tổ chức, lịch và ngày nghiệp vụ. Ca phát sinh có ID riêng. `session_coaches` lưu phân công, giờ vào/ra và kết quả duyệt từng HLV. Thay đổi công qua RPC và có sự kiện kiểm toán. Khi workspace bật kỳ lương HLV, trạng thái lương nằm trên kỳ, dòng lương và phiếu chi. Các trạng thái `approved` và `paid` trên ca được giữ cho kỳ lương cũ.
+
 ### 9.1 Session Lifecycle (State Machine)
 
 ```
@@ -553,6 +554,10 @@ scheduled → checked_in → approved → paid
 - **QUY TẮC:** Giao dịch hệ thống (auto-generated từ Học phí hoặc Lương) KHÔNG thể bị xóa thủ công.
 
 ### 10.3 Payroll
+
+- Kỳ lương HLV mới được chủ tổ chức bật từ tháng chuyển đổi, ghi công theo HLV-ca và trả theo dòng lương trong `coach_payroll_lines`.
+- `coach_payroll_disbursements` giữ kết quả ghi nhận chi duy nhất cho từng HLV và kỳ. Khoản dương liên kết payment và sổ quỹ trong cùng giao dịch.
+- Xem [hướng dẫn chạy thử](docs/architecture/coach-attendance-pilot.md) để triển khai và đối soát.
 
 - Kỳ lương theo tháng (`payroll_periods`)
 - Status: `open` → `calculated` → `review` → `approved` → `paid`
@@ -863,6 +868,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-11-01 | 1.9.5 | Tích hợp toàn diện Quản lý Cây Danh Mục Thu - Chi sang phân hệ Cài đặt (/settings/finance-categories): Loại bỏ triệt để modal ManageCategoriesModal rối mắt và nút popup khỏi Sổ quỹ (/finance); bổ sung tab 'Danh mục Thu - Chi' vào thanh điều hướng Sub-Nav Tabs (SettingsNavTabs) và Sidebar; tái cấu trúc giao diện Danh mục theo chuẩn Vibrant Athletic Design: 4 thẻ Bento KPI tổng quan, bộ chuyển đổi phân loại Chi phí (Expense) vs Khoản thu (Income), lưới thẻ nhóm danh mục với icon circle màu sắc, danh sách chip mục con bo tròn hiển thị icon lock hệ thống, nút xóa mục tùy chỉnh an toàn và form thêm nhanh mục con inline 1-chạm trực tiếp trong từng thẻ; bổ sung Modal tạo Nhóm cha mới |
 | 2026-11-06 | 1.9.6 | Mở khóa toàn diện Quản lý Danh mục Thu - Chi (/settings/finance-categories) & Khôi phục Template Mẫu mặc định: Gỡ bỏ hoàn toàn ổ khóa is_system; trao toàn quyền cho Admin/Owner Sửa (tên nhóm cha, icon biểu tượng, tên mục con, đổi nhóm cha), Xóa (nhóm cha kèm cảnh báo mục con, mục con) và Thêm mới; bảo toàn dữ liệu lịch sử và báo cáo P&L qua text snapshot; bổ sung Server Action updateCategoryAction, unlocked deleteCategoryAction và resetDefaultFinanceCategoriesAction; bổ sung nút và Modal Khôi phục Mẫu Mặc Định an toàn; chuẩn hóa bảng chọn 25 icon hệ thống và đồng bộ Bento KPI Tổng Hạng Mục Con |
 | 2026-11-06 | 1.9.7 | Chuẩn hóa và căn đều bố cục danh sách Thành viên & Lời mời (/settings/members): Khắc phục triệt để tình trạng các huy hiệu Vai trò (RoleBadge: HLV Trưởng, HLV Phụ, Quản trị viên) và Trạng thái (Hoạt động, Chờ chấp thuận) bị lệch cột, xô lệch và lộn xộn do flexbox space-between; tái cấu trúc sang CSS Grid 4 cột chuẩn (.listHeader, .memberCard, .invitationCard trong MembersClient.module.css): Cột 1 Thành viên (Avatar + Tên + Email), Cột 2 Vai trò (RoleBadge căn đều 170px), Cột 3 Trạng thái (Badge căn đều 140px), Cột 4 Thao tác (căn phải). Bổ sung thanh tiêu đề cột cho desktop/tablet và responsive grid thích ứng trên mobile |
+| 2026-12-07 | 1.9.8 | Trang Hôm nay theo vai trò, hướng dẫn tạo ca đầu tiên, điểm danh theo ngày và mã ca, quản lý tài khoản tại Đội ngũ, Quản trị dữ liệu riêng, tinh gọn menu và tải dữ liệu theo yêu cầu. |
 
 ---
 

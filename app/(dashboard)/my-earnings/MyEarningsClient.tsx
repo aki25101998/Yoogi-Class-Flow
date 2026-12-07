@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { useDashboardContext } from '../DashboardProvider';
-import { useMyAttendance } from '@/hooks/useMyAttendance';
+import { useQuery } from '@tanstack/react-query';
+import { createClient } from '@/utils/supabase/client';
 import SalaryBreakdownModal from '../payroll/components/SalaryBreakdownModal';
 import type { SalarySnapshot } from '@/types/salary';
 
@@ -19,7 +20,21 @@ export default function MyEarningsClient() {
   const organizationId = context?.organization?.id;
   const coachId = context?.coach?.id;
 
-  const { sessions, isLoading } = useMyAttendance(organizationId, coachId);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['myEarnings', organizationId, coachId],
+    enabled: !!organizationId && !!coachId,
+    queryFn: async () => {
+      const db = createClient();
+      const [legacy, current] = await Promise.all([
+        db.rpc('read_legacy_salary_sessions', { p_org_id: organizationId, p_coach_id: coachId }),
+        db.rpc('read_my_coach_payroll', { p_org_id: organizationId }),
+      ]);
+      if (legacy.error) throw legacy.error;
+      if (current.error) throw current.error;
+      return { sessions: legacy.data ?? [], lines: current.data ?? [] };
+    },
+  });
+  const sessions = data?.sessions ?? [];
 
   const [breakdownModal, setBreakdownModal] = useState<{
     isOpen: boolean;
@@ -68,6 +83,22 @@ export default function MyEarningsClient() {
         title="Thu nhập của tôi" 
         description="Theo dõi thu nhập từ các buổi dạy"
       />
+      {error && <p role="alert" className="text-danger">Không tải được dữ liệu lương.</p>}
+      {!!data?.lines.length && (
+        <Card>
+          <div className="flex-col gap-4 p-6">
+            <h2>Phiếu lương theo kỳ</h2>
+            {Array.from(new Set<string>(data.lines.map((line: { month: string }) => line.month))).map(month => {
+              const lines = data.lines.filter((line: { month: string }) => line.month === month);
+              const total = lines.reduce((sum: number, line: { amount: number }) => sum + Number(line.amount), 0);
+              return <details key={month}>
+                <summary>{month} · {total.toLocaleString('vi-VN')} đ · {lines[0].paid ? 'Đã chi' : 'Đã chốt'}</summary>
+                <ul>{lines.map((line: { id: string; label: string; amount: number }) => <li key={line.id}>{line.label} · {Number(line.amount).toLocaleString('vi-VN')} đ</li>)}</ul>
+              </details>;
+            })}
+          </div>
+        </Card>
+      )}
       
       {isLoading ? (
         <div className="animate-pulse space-y-4">

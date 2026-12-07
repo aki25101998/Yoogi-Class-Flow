@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 
 export async function getCurrentOrganizationContext(prefetchedUserId?: string): Promise<OrganizationContext | null> {
   const supabase = await createClient();
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const workspaceId = cookieStore.get('yoogi_workspace_id')?.value;
   
   let userId = prefetchedUserId;
@@ -115,7 +115,7 @@ export async function createOrganization(name: string): Promise<{ success: boole
 
   // Update last_active_workspace and set cookie for immediate switch
   await supabase.from('profiles').update({ last_active_workspace: org.id }).eq('id', profile.id);
-  cookies().set('yoogi_workspace_id', org.id, { path: '/' });
+  (await cookies()).set('yoogi_workspace_id', org.id, { path: '/' });
 
   return { success: true };
 }

@@ -296,7 +296,7 @@ export function useTrainingFormLookups(organizationId: string | undefined, venue
   });
   
   const { data: activeCoaches = [] } = useQuery({
-    queryKey: ['activeCoaches', organizationId],
+    queryKey: ['activeCoaches', organizationId, 'training'],
     queryFn: async () => {
       if (!organizationId) return [];
       const { data, error } = await supabase

@@ -20,3 +20,15 @@ export const PayrollExportDef: ExportDefinition = {
     }}
   ]
 };
+
+export const PayrollPeriodExportDef: ExportDefinition = {
+  sheetName: 'Chi_Tiet_Ky_Luong',
+  filenamePrefix: 'Chi_Tiet_Ky_Luong',
+  columns: [
+    { key: 'month', label: 'Kỳ lương' },
+    { key: 'coach', label: 'Huấn luyện viên' },
+    { key: 'label', label: 'Nội dung' },
+    { key: 'amount', label: 'Số tiền (VND)' },
+    { key: 'status', label: 'Trạng thái' },
+  ],
+};

@@ -103,7 +103,9 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     title: 'Tài chính & Lương',
     icon: 'payments',
     permissions: [
-      { key: 'view_payroll', label: 'Bảng lương HLV', description: 'Xem bảng lương, chốt lương và cấu hình lương' },
+      { key: 'view_payroll', label: 'Xem bảng lương HLV', description: 'Xem bảng lương và phiếu lương' },
+      { key: 'manage_payroll', label: 'Quản lý kỳ lương', description: 'Tính bản nháp và chốt kỳ lương' },
+      { key: 'pay_payroll', label: 'Ghi nhận chi lương', description: 'Ghi nhận khoản đã chi và tạo bút toán sổ quỹ' },
       { key: 'manage_tuition', label: 'Học phí', description: 'Quản lý đợt thu phí, thu tiền và công nợ' },
       { key: 'manage_finance', label: 'Sổ quỹ thu chi', description: 'Ghi chép thu chi và xem báo cáo dòng tiền' }
     ]
