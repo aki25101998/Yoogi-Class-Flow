@@ -179,7 +179,7 @@ function ManagementDashboard() {
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionTitle}>Lịch hôm nay</h3>
           <div className="flex items-center gap-2">
-            <span className={styles.sectionCount}>{sessions.length} buổi</span>
+            {!sessionsLoading && !sessionsError && <span className={styles.sectionCount}>{sessions.length} buổi</span>}
             <Button variant="ghost" size="sm" onClick={() => refetch()} leftIcon={<span className="material-icons-round">refresh</span>}>Làm mới</Button>
           </div>
         </div>

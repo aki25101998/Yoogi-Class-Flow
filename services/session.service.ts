@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabase/server';
 import { parseBusinessDate } from '@/utils/date';
 import { belongsToSchedule, isScheduleEffective } from '@/utils/session-matching';
+import { recordedSessionSelect, recurringScheduleSelect, sessionCoachNameSelect } from '@/utils/session-selects';
 
 type SessionStatus = 'pending' | 'scheduled' | 'checked_in' | 'cancelled' | 'approved' | 'rejected' | 'paid' | 'absent' | 'excused' | 'replaced';
 
@@ -86,8 +87,6 @@ interface SessionRow {
   check_in_time: string | null;
   attendance_revision: number;
   venue_classes: { name: string; venue_id: string; venues: { name: string } | null } | null;
-  primary: CoachRelation;
-  original: CoachRelation;
   session_coaches: RecordedAssignment[];
 }
 
@@ -95,7 +94,10 @@ function coachName(coach: CoachRelation | undefined): string {
   return coach?.organization_members?.profiles?.name ?? '';
 }
 
-function toOccurrence(date: string, schedule: ScheduleRow | undefined, record: SessionRow | undefined, filterCoachId?: string): ClassSession {
+function toOccurrence(
+  date: string, schedule: ScheduleRow | undefined, record: SessionRow | undefined,
+  coachNames: ReadonlyMap<string, string>, filterCoachId?: string,
+): ClassSession {
   const planned = schedule?.schedule_coaches.length ? schedule.schedule_coaches
     : schedule?.coach_id ? [{ coach_id: schedule.coach_id, coaches: schedule.coaches }]
     : schedule?.venue_classes?.class_coaches ?? [];
@@ -116,7 +118,7 @@ function toOccurrence(date: string, schedule: ScheduleRow | undefined, record: S
   })) : planned.map(assignment => ({ coachId: assignment.coach_id, coachName: coachName(assignment.coaches), status: 'pending' }));
 
   if (record?.coach_id && !coaches.some(coach => coach.coachId === record.coach_id)) {
-    coaches.push({ coachId: record.coach_id, coachName: coachName(record.primary), status: record.status });
+    coaches.push({ coachId: record.coach_id, coachName: coachNames.get(record.coach_id) ?? '', status: record.status });
   }
 
   const currentCoachId = record ? record.coach_id ?? '' : schedule?.coach_id ?? coaches[0]?.coachId ?? '';
@@ -135,7 +137,7 @@ function toOccurrence(date: string, schedule: ScheduleRow | undefined, record: S
     venueId: record?.venue_classes?.venue_id ?? schedule?.venue_id ?? '',
     venueName: record?.venue_classes?.venues?.name ?? schedule?.venues?.name ?? '',
     originalCoachId,
-    originalCoachName: coachName(record?.original) || coaches.find(coach => coach.coachId === originalCoachId)?.coachName || '',
+    originalCoachName: coaches.find(coach => coach.coachId === originalCoachId)?.coachName || coachNames.get(originalCoachId) || '',
     currentCoachId,
     currentCoachName: coaches.filter(coach => coach.status !== 'replaced').map(coach => coach.coachName).filter(Boolean).join(', '),
     date,
@@ -163,26 +165,45 @@ export async function getSessionsForDates(organizationId: string, dates: string[
   const supabase = await createClient();
 
   const [schedulesResult, recordsResult] = await Promise.all([
-    supabase.from('schedules').select(`
-      id, class_id, coach_id, venue_id, start_time, end_time, effective_from, effective_until, day_of_week,
-      venue_classes(name, class_coaches(coach_id, coaches(organization_members(profiles(name)))),
-      coaches(organization_members(profiles(name))), venues(name),
-      schedule_coaches(coach_id, coaches(organization_members(profiles(name))))
-    `).eq('organization_id', organizationId).eq('status', 'active').in('day_of_week', days.map(day => day.weekday)),
-    supabase.from('class_sessions').select(`
-      id, date, class_id, coach_id, original_coach_id, schedule_id, start_time, end_time, status, check_in_time, attendance_revision,
-      primary:coaches!teacher_salary_sessions_organization_id_coach_id_fkey(organization_members(profiles(name))),
-      original:coaches!class_sessions_original_coach_id_fkey(organization_members(profiles(name))),
-      venue_classes(name, venue_id, venues(name)),
-      session_coaches(id, coach_id, status, is_substitute, removed_at, check_in_at, check_out_at,
-        approval_status, revision, late_minutes, early_leave_minutes, request_reason, coaches(organization_members(profiles(name))))
-    `).eq('organization_id', organizationId).in('date', days.map(day => day.date)),
+    supabase.from('schedules').select(recurringScheduleSelect)
+      .eq('organization_id', organizationId).eq('status', 'active').in('day_of_week', days.map(day => day.weekday)),
+    supabase.from('class_sessions').select(recordedSessionSelect)
+      .eq('organization_id', organizationId).in('date', days.map(day => day.date)),
   ]);
 
-  if (schedulesResult.error) throw schedulesResult.error;
-  if (recordsResult.error) throw recordsResult.error;
-  const schedules = schedulesResult.data as unknown as ScheduleRow[];
-  const records = recordsResult.data as unknown as SessionRow[];
+  const readError = schedulesResult.error ?? recordsResult.error;
+  if (readError) {
+    const table = schedulesResult.error ? 'schedules' : 'class_sessions';
+    console.error('session.read', { table, code: readError.code, message: readError.message });
+    throw new Error('Không tải được ca dạy.');
+  }
+  const schedules = (schedulesResult.data ?? []) as unknown as ScheduleRow[];
+  const records = (recordsResult.data ?? []) as unknown as SessionRow[];
+  const coachNames = new Map<string, string>();
+  for (const record of records) {
+    for (const assignment of record.session_coaches) {
+      const name = coachName(assignment.coaches);
+      if (name) coachNames.set(assignment.coach_id, name);
+    }
+  }
+  const missingCoachIds = new Set<string>();
+  for (const record of records) {
+    for (const id of [record.coach_id, record.original_coach_id]) {
+      if (id && !coachNames.has(id)) missingCoachIds.add(id);
+    }
+  }
+  if (missingCoachIds.size) {
+    const result = await supabase.from('coaches').select(sessionCoachNameSelect)
+      .eq('organization_id', organizationId).in('id', [...missingCoachIds]);
+    if (result.error) {
+      console.warn('session.coach_names', { code: result.error.code, message: result.error.message });
+    } else {
+      for (const coach of result.data) {
+        const name = coachName(coach as unknown as CoachRelation);
+        if (name) coachNames.set(coach.id, name);
+      }
+    }
+  }
   const scheduled = new Map(schedules.map(schedule => [schedule.id, schedule]));
   const savedByDate = new Map<string, SessionRow[]>();
   const results: ClassSession[] = [];
@@ -193,14 +214,14 @@ export async function getSessionsForDates(organizationId: string, dates: string[
     entries.push(record);
     savedByDate.set(record.date, entries);
     const schedule = record.schedule_id ? scheduled.get(record.schedule_id) : undefined;
-    results.push(toOccurrence(record.date, schedule && belongsToSchedule(schedule, record) ? schedule : undefined, record, filterCoachId));
+    results.push(toOccurrence(record.date, schedule && belongsToSchedule(schedule, record) ? schedule : undefined, record, coachNames, filterCoachId));
   }
   for (const { date, weekday } of days) {
     const real = savedByDate.get(date) ?? [];
     for (const schedule of schedules) {
       if (schedule.class_id && schedule.day_of_week === weekday && isScheduleEffective(schedule, date)
         && !real.some(record => belongsToSchedule(schedule, record))) {
-        results.push(toOccurrence(date, schedule, undefined, filterCoachId));
+        results.push(toOccurrence(date, schedule, undefined, coachNames, filterCoachId));
       }
     }
   }
