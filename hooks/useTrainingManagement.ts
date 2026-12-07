@@ -9,6 +9,8 @@ export function useTrainingManagement(organizationId: string | undefined) {
     data: venues = [],
     isLoading: isVenuesLoading,
     error: venuesError,
+    refetch: retryVenues,
+    isFetching: isVenuesFetching,
   } = useQuery({
     queryKey: ['training', organizationId, 'venues'],
     queryFn: async () => {
@@ -75,6 +77,8 @@ export function useTrainingManagement(organizationId: string | undefined) {
     venues,
     isVenuesLoading,
     venuesError,
+    retryVenues,
+    isVenuesFetching,
   };
 }
 

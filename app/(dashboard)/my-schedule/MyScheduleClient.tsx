@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useDashboardContext } from '../DashboardProvider';
 import { useMySchedule } from '@/hooks/useMySchedule';
 import { addBusinessDays, calculateDuration, getBusinessDateString, parseBusinessDate } from '@/utils/date';

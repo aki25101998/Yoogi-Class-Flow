@@ -1,10 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { deleteTransactionAction } from './actions';
 import { useFinance } from '@/hooks/useFinance';
+import { LoadError } from '@/app/components/ui/LoadError';
+import { NavigationLink } from '@/app/components/ui/NavigationLink';
 import { useFinanceCategories } from '@/hooks/useFinanceCategories';
 import { useVenues } from '@/hooks/useVenues';
 import { useDashboardContext } from '../DashboardProvider';
@@ -36,7 +38,7 @@ import clientStyles from './FinanceClient.module.css';
 
 function FinanceSkeleton() {
   return (
-    <div className="flex flex-col gap-6 animate-pulse">
+    <div className="flex flex-col gap-6 animate-pulse" role="status" aria-label="Đang tải sổ quỹ">
       <div className="h-20 bg-surface-hover rounded-2xl w-full" />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="h-28 bg-surface-hover rounded-2xl w-full" />
@@ -55,7 +57,6 @@ function FinanceSkeleton() {
 
 export default function FinanceClient() {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const activeTab = searchParams.get('tab') === 'reports' ? 'reports' : 'transactions';
 
   const { context } = useDashboardContext();
@@ -68,7 +69,8 @@ export default function FinanceClient() {
 
   // 1. Venues & Categories
   const { venues } = useVenues(organizationId);
-  const { incomeCategories, expenseCategories } = useFinanceCategories(organizationId);
+  const ledgerOrgId = activeTab === 'transactions' ? organizationId : undefined;
+  const { incomeCategories, expenseCategories } = useFinanceCategories(ledgerOrgId);
 
   // 2. Filter States
   const defaultRange = computeRangeFromPreset('this_month');
@@ -92,8 +94,8 @@ export default function FinanceClient() {
     summary, 
     cashflowTrends, 
     expenseDistribution, 
-    isLoading 
-  } = useFinance(organizationId, {
+    isLoading, error: financeError, refetch, isFetching,
+  } = useFinance(ledgerOrgId, {
     startDate: dateRange.startDate,
     endDate: dateRange.endDate,
     venueId: selectedVenue,
@@ -123,11 +125,11 @@ export default function FinanceClient() {
     <div className={clientStyles.financeContainer}>
       {/* 1. Header */}
       <PageHeader 
-        title="Quản Lý Tài Chính & Sổ Quỹ" 
+        title={activeTab === 'reports' ? 'Báo cáo tài chính' : 'Sổ quỹ'}
         description={activeTab === 'reports' ? "Báo cáo kết quả hoạt động kinh doanh (P&L), phân tích chi phí và hiệu quả từng cơ sở" : "Theo dõi dòng tiền thu chi, phân bổ chi phí và lợi nhuận trung tâm"}
         primaryAction={activeTab === 'reports' ? undefined : (hasFinancePermission ? (
           <div className="flex items-center gap-2 flex-wrap">
-            <ExportButton data={transactions} definition={FinanceExportDef} />
+            {!financeError && !isLoading && <ExportButton data={transactions} definition={FinanceExportDef} />}
             <Button 
               onClick={() => setIsAddModalOpen(true)}
               leftIcon={<span className="material-icons-round">add_circle</span>}
@@ -137,29 +139,27 @@ export default function FinanceClient() {
             </Button>
           </div>
         ) : (
-          <ExportButton data={transactions} definition={FinanceExportDef} />
+          !financeError && !isLoading && <ExportButton data={transactions} definition={FinanceExportDef} />
         ))}
       />
 
       {/* Sub-nav Tab Switcher */}
-      <div className={clientStyles.tabNav}>
-        <button
-          type="button"
+      <nav className={clientStyles.tabNav} aria-label="Tài chính">
+        <NavigationLink
+          href="/finance" prefetch={false} aria-current={activeTab === 'transactions' ? 'page' : undefined}
           className={`${clientStyles.tabBtn} ${activeTab === 'transactions' ? clientStyles.activeTabBtn : ''}`}
-          onClick={() => router.push('/finance')}
         >
-          <span className="material-icons-round">receipt_long</span>
-          Sổ Quỹ Giao Dịch
-        </button>
-        <button
-          type="button"
+          <span aria-hidden="true" className="material-icons-round">receipt_long</span>
+          Sổ quỹ
+        </NavigationLink>
+        <NavigationLink
+          href="/finance?tab=reports" prefetch={false} aria-current={activeTab === 'reports' ? 'page' : undefined}
           className={`${clientStyles.tabBtn} ${activeTab === 'reports' ? clientStyles.activeTabBtn : ''}`}
-          onClick={() => router.push('/finance?tab=reports')}
         >
-          <span className="material-icons-round">analytics</span>
-          Báo Cáo Lãi - Lỗ & Phân Tích (P&L)
-        </button>
-      </div>
+          <span aria-hidden="true" className="material-icons-round">analytics</span>
+          Báo cáo lãi lỗ
+        </NavigationLink>
+      </nav>
 
       {activeTab === 'reports' ? (
         <FinanceReportsClient organizationId={organizationId} />
@@ -179,7 +179,9 @@ export default function FinanceClient() {
             onPaymentMethodChange={setSelectedPaymentMethod}
           />
 
-          {isLoading ? (
+          {financeError ? (
+            <LoadError title="Không tải được sổ quỹ" retry={() => void refetch()} retrying={isFetching} />
+          ) : isLoading ? (
             <FinanceSkeleton />
           ) : (
             <>

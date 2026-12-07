@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardContext } from '../../DashboardProvider';
 import { useTrainingVenueDetails, useTrainingFormLookups } from '@/hooks/useTrainingManagement';

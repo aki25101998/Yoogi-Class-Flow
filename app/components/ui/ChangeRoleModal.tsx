@@ -19,12 +19,14 @@ interface ChangeRoleModalProps {
   currentRole: OrganizationRole;
   currentCustomTitle?: string;
   memberName: string;
+  canAssignAdmin: boolean;
+  error?: string;
   availableRoles?: AvailableRoleOption[];
   onSave: (newRole: OrganizationRole, customTitle?: string) => Promise<void>;
   isLoading: boolean;
 }
 
-const DEFAULT_SYSTEM_ROLES: OrganizationRole[] = ['owner', 'admin', 'head_coach', 'assistant_coach'];
+const DEFAULT_SYSTEM_ROLES: OrganizationRole[] = ['admin', 'head_coach', 'assistant_coach'];
 
 export function ChangeRoleModal({
   isOpen,
@@ -32,6 +34,8 @@ export function ChangeRoleModal({
   currentRole,
   currentCustomTitle = '',
   memberName,
+  canAssignAdmin,
+  error,
   availableRoles,
   onSave,
   isLoading
@@ -79,7 +83,7 @@ export function ChangeRoleModal({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
             <p style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-main)' }}>Vai trò mới</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {DEFAULT_SYSTEM_ROLES.map(role => {
+              {DEFAULT_SYSTEM_ROLES.filter(role => role !== 'admin' || canAssignAdmin).map(role => {
                 const isSelected = selectedRole === role && !selectedTitle;
                 return (
                   <label 
@@ -169,12 +173,14 @@ export function ChangeRoleModal({
             </div>
           </div>
         </div>
+        {error && <p role="alert" className="text-danger">{error}</p>}
       </ModalBody>
       <ModalFooter>
         <Button variant="secondary" onClick={onClose} disabled={isLoading}>
           Hủy
         </Button>
-        <Button variant="primary" onClick={handleSave} isLoading={isLoading}>
+        <Button variant="primary" onClick={handleSave} isLoading={isLoading}
+          disabled={selectedRole === currentRole && selectedTitle === currentCustomTitle}>
           Lưu thay đổi
         </Button>
       </ModalFooter>

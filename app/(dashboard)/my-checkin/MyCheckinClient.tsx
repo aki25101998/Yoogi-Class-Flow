@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useDashboardContext } from '../DashboardProvider';
 import { getBusinessDateString, parseBusinessDate, calculateDuration, formatBusinessTime } from '@/utils/date';
 import { useTodaySessions } from '@/hooks/useTodaySessions';

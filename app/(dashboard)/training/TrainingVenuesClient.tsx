@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useRef } from 'react';
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
+import { LoadError } from '@/app/components/ui/LoadError';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardContext } from '../DashboardProvider';
 import { useTrainingManagement } from '@/hooks/useTrainingManagement';
@@ -31,7 +32,7 @@ export default function TrainingVenuesClient() {
   const currentUserRole = context?.membership?.role;
   const isAdminOrOwner = currentUserRole === 'admin' || currentUserRole === 'owner';
 
-  const { venues, isVenuesLoading } = useTrainingManagement(organizationId);
+  const { venues, isVenuesLoading, venuesError, retryVenues, isVenuesFetching } = useTrainingManagement(organizationId);
   const queryClient = useQueryClient();
 
   const [isAdding, setIsAdding] = useState(false);
@@ -304,8 +305,10 @@ export default function TrainingVenuesClient() {
       {/* ═══════════════════════════════════════════════════════
           VENUE LIST / CARDS GRID
           ═══════════════════════════════════════════════════════ */}
-      {isVenuesLoading ? (
-        <div className={styles.venuesGrid}>
+      {venuesError ? (
+        <LoadError title="Không tải được danh sách cơ sở" retry={() => void retryVenues()} retrying={isVenuesFetching} />
+      ) : isVenuesLoading ? (
+        <div className={styles.venuesGrid} role="status" aria-label="Đang tải danh sách cơ sở">
           {[1, 2, 3].map(i => (
             <div key={i} className={`${styles.venueCard} animate-pulse`} style={{ height: 380 }}>
               <div style={{ height: 210, background: 'var(--surface-hover)' }} />

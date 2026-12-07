@@ -1,306 +1,270 @@
 import { createClient } from '@/utils/supabase/server';
-import { OrganizationRole, OrganizationRoleDefinition } from '@/types/organization';
+import { ROLE_PERMISSION_KEYS } from '@/utils/auth/role-permissions';
+import type { OrganizationRole, OrganizationRoleDefinition } from '@/types/organization';
 import { getCurrentOrganizationContext } from './organization.service';
 
-export const ALL_SYSTEM_PERMISSIONS = [
-  { key: 'manage_coaches', label: 'Huấn luyện viên', group: 'Vận hành & Đào tạo', description: 'Xem, thêm mới, quản lý hồ sơ HLV' },
-  { key: 'manage_students', label: 'Học viên', group: 'Vận hành & Đào tạo', description: 'Quản lý học viên, thêm mới và phân lớp' },
-  { key: 'manage_venues', label: 'Cơ sở & Lớp học', group: 'Vận hành & Đào tạo', description: 'Quản lý chi nhánh đào tạo và danh sách lớp' },
-  { key: 'manage_schedule', label: 'Lịch dạy tuần', group: 'Lịch dạy & Điểm danh', description: 'Xếp lịch, điều phối ca dạy và phân công HLV' },
-  { key: 'manage_attendance', label: 'Quản lý điểm danh', group: 'Lịch dạy & Điểm danh', description: 'Xem, sửa điểm danh và duyệt buổi học' },
-  { key: 'view_payroll', label: 'Xem bảng lương HLV', group: 'Tài chính & Lương', description: 'Xem bảng lương và phiếu lương' },
-  { key: 'manage_payroll', label: 'Quản lý kỳ lương', group: 'Tài chính & Lương', description: 'Tính bản nháp và chốt kỳ lương' },
-  { key: 'pay_payroll', label: 'Ghi nhận chi lương', group: 'Tài chính & Lương', description: 'Ghi nhận khoản đã chi và tạo bút toán sổ quỹ' },
-  { key: 'manage_tuition', label: 'Học phí', group: 'Tài chính & Lương', description: 'Quản lý đợt thu phí, thu tiền và công nợ' },
-  { key: 'manage_finance', label: 'Sổ quỹ thu chi', group: 'Tài chính & Lương', description: 'Ghi chép thu chi và xem báo cáo dòng tiền' },
-  { key: 'manage_members', label: 'Đội ngũ & Phân quyền', group: 'Hệ thống & Cài đặt', description: 'Mời thành viên, chỉnh sửa vai trò và phân quyền' },
-  { key: 'manage_settings', label: 'Cài đặt trung tâm', group: 'Hệ thống & Cài đặt', description: 'Cấu hình trung tâm, cấp đai và phiên bản' }
-];
+const defaultRoles = {
+  owner: { name: 'Chủ trung tâm', description: 'Quản lý và sở hữu trung tâm.', permissions: ROLE_PERMISSION_KEYS },
+  admin: { name: 'Quản trị viên', description: 'Quản lý toàn bộ hoạt động của trung tâm.', permissions: ROLE_PERMISSION_KEYS },
+  head_coach: { name: 'HLV trưởng', description: 'Phụ trách chuyên môn và các lớp được phân công.', permissions: ['manage_attendance'] },
+  assistant_coach: { name: 'HLV phụ', description: 'Dạy và điểm danh các lớp được phân công.', permissions: [] },
+} satisfies Record<OrganizationRole, { name: string; description: string; permissions: string[] }>;
 
-export const DEFAULT_ROLES_CONFIG = [
-  {
-    code: 'owner',
-    name: 'Chủ trung tâm',
-    base_role: 'owner' as OrganizationRole,
-    description: 'Toàn quyền sở hữu và quản lý trung tâm',
-    is_system: true,
-    permissions: [
-      'manage_coaches', 'manage_students', 'manage_venues',
-      'manage_schedule', 'manage_settings', 'manage_attendance',
-      'view_payroll', 'manage_members', 'manage_tuition', 'manage_finance', 'manage_organization'
-    ]
-  },
-  {
-    code: 'admin',
-    name: 'Quản trị viên',
-    base_role: 'admin' as OrganizationRole,
-    description: 'Quản lý vận hành toàn diện và điều phối thành viên',
-    is_system: true,
-    permissions: [
-      'manage_coaches', 'manage_students', 'manage_venues',
-      'manage_schedule', 'manage_settings', 'manage_attendance',
-      'view_payroll', 'manage_members', 'manage_tuition', 'manage_finance'
-    ]
-  },
-  {
-    code: 'head_coach',
-    name: 'HLV trưởng',
-    base_role: 'head_coach' as OrganizationRole,
-    description: 'Quản lý hoạt động chuyên môn, lịch dạy và lớp học',
-    is_system: true,
-    permissions: [
-      'manage_students', 'manage_venues', 'manage_schedule', 'manage_attendance'
-    ]
-  },
-  {
-    code: 'assistant_coach',
-    name: 'HLV phụ',
-    base_role: 'assistant_coach' as OrganizationRole,
-    description: 'Thực hiện các hoạt động được phân công và điểm danh lớp',
-    is_system: true,
-    permissions: [
-      'manage_attendance'
-    ]
-  }
-];
+const roleCodes = Object.keys(defaultRoles) as OrganizationRole[];
 
-export async function getOrganizationRoles(): Promise<{
-  success: boolean;
-  roles: OrganizationRoleDefinition[];
-  membersByRole: Record<string, number>;
-  error?: string;
-}> {
-  const context = await getCurrentOrganizationContext();
-  if (!context || !context.organization) {
-    return { success: false, roles: [], membersByRole: {}, error: 'Chưa đăng nhập hoặc không có tổ chức.' };
-  }
-
-  const supabase = await createClient();
-  const orgId = context.organization.id;
-
-  // 1. Count members by role and custom_role_title
-  const { data: members } = await supabase
-    .from('organization_members')
-    .select('role, custom_role_title, permissions')
-    .eq('organization_id', orgId)
-    .neq('status', 'removed');
-
-  const membersByRole: Record<string, number> = {};
-  (members || []).forEach(m => {
-    // Check custom title first
-    const customTitle = m.custom_role_title || 
-      (m.permissions?.find((p: string) => typeof p === 'string' && p.startsWith('title:'))?.replace('title:', ''));
-    
-    if (customTitle && customTitle.trim()) {
-      const key = `custom:${customTitle.trim().toLowerCase()}`;
-      membersByRole[key] = (membersByRole[key] || 0) + 1;
-    } else if (m.role) {
-      membersByRole[m.role] = (membersByRole[m.role] || 0) + 1;
-    }
-  });
-
-  // 2. Fetch from organization_roles table if it exists
-  let dbRoles: OrganizationRoleDefinition[] = [];
-  try {
-    const { data, error } = await supabase
-      .from('organization_roles')
-      .select('*')
-      .eq('organization_id', orgId)
-      .order('is_system', { ascending: false })
-      .order('created_at', { ascending: true });
-
-    if (!error && data && data.length > 0) {
-      dbRoles = data.map(r => ({
-        ...r,
-        permissions: Array.isArray(r.permissions) 
-          ? r.permissions.filter((p: string) => p !== 'manage_classes') 
-          : []
-      }));
-    }
-  } catch (e) {
-    console.warn('organization_roles table might not exist yet, using memory fallback');
-  }
-
-  // 3. If DB has roles, return them merged with member counts
-  if (dbRoles.length > 0) {
-    const enrichedRoles = dbRoles.map(r => {
-      const count = r.is_system 
-        ? (membersByRole[r.code] || 0)
-        : (membersByRole[`custom:${r.name.toLowerCase()}`] || membersByRole[r.code] || 0);
-      return {
-        ...r,
-        member_count: count
-      };
-    });
-    return { success: true, roles: enrichedRoles, membersByRole };
-  }
-
-  // 4. Default fallback: synthesize default roles
-  const synthesizedRoles: OrganizationRoleDefinition[] = DEFAULT_ROLES_CONFIG.map(def => ({
-    id: `default-${def.code}`,
-    organization_id: orgId,
-    name: def.name,
-    code: def.code,
-    base_role: def.base_role,
-    description: def.description,
-    permissions: def.permissions,
-    is_system: true,
-    member_count: membersByRole[def.code] || 0
-  }));
-
-  // Also include any custom role titles currently in use by members
-  Object.keys(membersByRole).forEach(key => {
-    if (key.startsWith('custom:')) {
-      const roleName = key.replace('custom:', '');
-      const capitalized = roleName.charAt(0).toUpperCase() + roleName.slice(1);
-      synthesizedRoles.push({
-        id: `custom-${roleName}`,
-        organization_id: orgId,
-        name: capitalized,
-        code: roleName.replace(/\s+/g, '_'),
-        base_role: 'assistant_coach',
-        description: `Vai trò tùy chỉnh đang áp dụng cho ${membersByRole[key]} thành viên`,
-        permissions: ['manage_attendance'],
-        is_system: false,
-        member_count: membersByRole[key]
-      });
-    }
-  });
-
-  return { success: true, roles: synthesizedRoles, membersByRole };
+export function isSystemRole(code: string): code is OrganizationRole {
+  return Object.hasOwn(defaultRoles, code);
 }
 
-export async function saveOrganizationRole(data: {
+const coachRolePermissions = {
+  head_coach: ['VIEW_CLASSES', 'VIEW_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_SALARY'],
+  assistant_coach: ['VIEW_ASSIGNED_CLASSES', 'VIEW_ASSIGNED_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_MY_EARNINGS'],
+};
+
+export function getCoachPermissions(role: OrganizationRole, permissions: string[]) {
+  if (role !== 'head_coach' && role !== 'assistant_coach') return permissions;
+  return [...new Set([...coachRolePermissions[role], ...permissions])];
+}
+
+type RoleReference = { id: string; role: OrganizationRole; custom_role_title: string | null; permissions: string[] | null };
+
+function roleTitle(row: RoleReference) {
+  return row.custom_role_title?.trim() ||
+    row.permissions?.find(p => typeof p === 'string' && p.startsWith('title:'))?.slice(6).trim() || '';
+}
+
+function titleKey(value: string) {
+  return value.trim().normalize('NFC').toLocaleLowerCase('vi');
+}
+
+export async function getRoleDefinitions(orgId: string, supabase: Awaited<ReturnType<typeof createClient>>) {
+  const { data, error } = await supabase.from('organization_roles')
+    .select('id, organization_id, name, code, base_role, description, permissions, is_system, created_at, updated_at')
+    .eq('organization_id', orgId).order('created_at');
+  if (error) throw error;
+  return (data ?? []).map((role): OrganizationRoleDefinition => ({
+    ...role,
+    description: role.description ?? '',
+    permissions: Array.isArray(role.permissions) ? role.permissions.filter((permission: unknown) => typeof permission === 'string') : [],
+  }));
+}
+
+function memberRoleReferences(orgId: string, supabase: Awaited<ReturnType<typeof createClient>>) {
+  return supabase.from('organization_members')
+    .select('id, role, custom_role_title, permissions')
+    .eq('organization_id', orgId).neq('status', 'removed')
+    .overrideTypes<RoleReference[], { merge: false }>();
+}
+
+export async function getOrganizationRoles(orgId: string) {
+  const supabase = await createClient();
+  const [definitions, { data, error }] = await Promise.all([
+    getRoleDefinitions(orgId, supabase),
+    memberRoleReferences(orgId, supabase),
+  ]);
+  if (error) throw error;
+  const members = data ?? [];
+
+  const systemRoles = roleCodes.map(code => {
+    const saved = definitions.find(role => role.code === code);
+    const defaults = defaultRoles[code];
+    return {
+      ...defaults,
+      ...saved,
+      id: saved?.id ?? `default-${code}`,
+      organization_id: orgId,
+      code,
+      base_role: code,
+      is_system: true,
+      permissions: code === 'owner' || code === 'admin' ? ROLE_PERMISSION_KEYS : saved?.permissions ?? defaults.permissions,
+      member_count: members.filter(member => member.role === code && !roleTitle(member)).length,
+    };
+  });
+  const customRoles = definitions.filter(role => !isSystemRole(role.code)).map(role => ({
+    ...role,
+    is_system: false,
+    member_count: members.filter(member => titleKey(roleTitle(member)) === titleKey(role.name)).length,
+  }));
+
+  // Existing members may have a title from before role definitions were available.
+  const legacyTitles = new Map<string, OrganizationRoleDefinition>();
+  const definedTitles = new Set(customRoles.map(role => titleKey(role.name)));
+  for (const member of members) {
+    const name = roleTitle(member);
+    const key = titleKey(name);
+    if (!key || definedTitles.has(key)) continue;
+    const existing = legacyTitles.get(key);
+    if (existing) {
+      existing.member_count = (existing.member_count ?? 0) + 1;
+    } else {
+      legacyTitles.set(key, {
+        id: `legacy-${key}`, organization_id: orgId, code: key,
+        name, base_role: member.role, is_system: false, description: 'Chức danh cũ',
+        permissions: [], member_count: 1,
+      });
+    }
+  }
+
+  return [...systemRoles, ...customRoles, ...legacyTitles.values()];
+}
+
+type RoleInput = {
   id?: string;
   name: string;
-  code?: string;
   base_role: OrganizationRole;
   description?: string;
   permissions: string[];
-}): Promise<{ success: boolean; error?: string; roleId?: string }> {
+};
+
+async function getRoleManager() {
   const context = await getCurrentOrganizationContext();
-  if (!context || !context.organization) {
-    return { success: false, error: 'Chưa đăng nhập hoặc không có tổ chức.' };
+  if (!context?.organization || !['owner', 'admin'].includes(context.membership?.role ?? '')) return null;
+  return { orgId: context.organization.id, supabase: await createClient() };
+}
+
+async function pendingRoleReferences(orgId: string, supabase: Awaited<ReturnType<typeof createClient>>) {
+  const { data, error } = await supabase.from('organization_invitations')
+    .select('id, role, custom_role_title, permissions')
+    .eq('organization_id', orgId).eq('status', 'pending')
+    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+    .overrideTypes<RoleReference[], { merge: false }>();
+  if (error) throw error;
+  return data ?? [];
+}
+
+const saveError = 'Không lưu được vai trò. Vui lòng thử lại.';
+
+export async function saveOrganizationRole(input: RoleInput) {
+  const manager = await getRoleManager();
+  if (!manager) return { success: false, error: 'Chỉ Chủ trung tâm và Quản trị viên có thể chỉnh sửa vai trò.' };
+  const { orgId, supabase } = manager;
+  const name = input.name.trim().normalize('NFC');
+  if (!name || name.length > 80 || !Array.isArray(input.permissions) || !['head_coach', 'assistant_coach'].includes(input.base_role)) {
+    return { success: false, error: 'Nhập tên và chọn vai trò nền phù hợp.' };
   }
 
-  if (context.membership?.role !== 'admin' && context.membership?.role !== 'owner') {
-    return { success: false, error: 'Chỉ Quản trị viên hoặc Chủ trung tâm mới có quyền chỉnh sửa vai trò.' };
-  }
-
-  const supabase = await createClient();
-  const orgId = context.organization.id;
-
-  const roleCode = data.code || data.name.toLowerCase().replace(/[^a-z0-9]/g, '_');
-  const isSystem = DEFAULT_ROLES_CONFIG.some(d => d.code === (data.code || data.base_role));
-
-  const rolePayload = {
-    organization_id: orgId,
-    name: data.name.trim(),
-    code: roleCode,
-    base_role: data.base_role,
-    description: data.description?.trim() || '',
-    permissions: data.permissions,
-    is_system: isSystem,
-    updated_at: new Date().toISOString()
-  };
-
-  // Try updating or inserting into organization_roles
   try {
-    if (data.id && !data.id.startsWith('default-') && !data.id.startsWith('custom-')) {
-      const { error } = await supabase
-        .from('organization_roles')
-        .update(rolePayload)
-        .eq('id', data.id)
-        .eq('organization_id', orgId);
+    const definitions = await getRoleDefinitions(orgId, supabase);
+    const defaultCode = input.id?.startsWith('default-') ? input.id.slice(8) : undefined;
+    const existing = definitions.find(role => role.id === input.id || (defaultCode && role.code === defaultCode));
+    const systemCode = existing?.code ?? defaultCode;
+    const system = !!systemCode && isSystemRole(systemCode);
+    if (input.id && !existing && (!defaultCode || !isSystemRole(defaultCode))) {
+      return { success: false, error: 'Vai trò đã thay đổi. Hãy tải lại trang.' };
+    }
+    if ((system && systemCode !== input.base_role) || (existing && existing.base_role !== input.base_role)) {
+      return { success: false, error: 'Vai trò nền đã được cố định khi tạo.' };
+    }
 
-      if (error) {
-        console.warn('Error updating organization_roles', error);
-      }
-    } else {
-      const { data: newRow, error } = await supabase
-        .from('organization_roles')
-        .upsert({ ...rolePayload, created_at: new Date().toISOString() }, { onConflict: 'organization_id, code' })
-        .select()
-        .single();
+    const [{ data: members, error: membersError }, invitations] = await Promise.all([
+      memberRoleReferences(orgId, supabase),
+      system ? [] : pendingRoleReferences(orgId, supabase),
+    ]);
+    if (membersError) throw membersError;
+    const key = titleKey(name);
+    const oldKey = existing && !system ? titleKey(existing.name) : undefined;
+    const effectiveTitle = (reference: RoleReference) => titleKey(roleTitle(reference));
+    const assigned = (members ?? []).filter(member => system
+      ? member.role === input.base_role && !roleTitle(member)
+      : oldKey !== undefined && effectiveTitle(member) === oldKey);
 
-      if (error) {
-        console.warn('Error upserting organization_roles', error);
+    if (!system && (definitions.some(role => role.id !== existing?.id && titleKey(role.name) === key) ||
+        roleCodes.some(code => titleKey(defaultRoles[code].name) === key) ||
+        (key !== oldKey && [...(members ?? []), ...invitations].some(row => effectiveTitle(row) === key)))) {
+      return { success: false, error: 'Tên vai trò này đã được sử dụng trong trung tâm.' };
+    }
+    if (oldKey && existing?.name !== name && (assigned.length || invitations.some(row => effectiveTitle(row) === oldKey))) {
+      return { success: false, error: 'Hãy chuyển thành viên và thu hồi lời mời đang dùng vai trò này trước khi đổi tên.' };
+    }
+    if (assigned.some(member => member.role !== input.base_role)) {
+      return { success: false, error: 'Có thành viên dùng cùng tên với vai trò nền khác. Hãy đổi vai trò của thành viên trước.' };
+    }
+
+    const permissions = ROLE_PERMISSION_KEYS.filter(key => input.permissions.includes(key));
+    const updatedAt = new Date().toISOString();
+    const payload = {
+      organization_id: orgId,
+      name: system ? defaultRoles[input.base_role].name : name,
+      code: system ? input.base_role : existing?.code ?? `custom_${key}`,
+      base_role: input.base_role,
+      description: input.description?.trim().slice(0, 200) ?? '',
+      permissions,
+      is_system: system,
+      updated_at: updatedAt,
+    };
+    const update = existing
+      ? supabase.from('organization_roles').update(payload).eq('organization_id', orgId).eq('id', existing.id)
+        .filter('updated_at', existing.updated_at ? 'eq' : 'is', existing.updated_at ?? null)
+      : supabase.from('organization_roles').insert(payload);
+    const { data: saved, error } = await update.select('id').maybeSingle();
+    if (error) throw error;
+    if (!saved) return { success: false, error: 'Vai trò vừa được thay đổi. Hãy tải lại và thử lại.' };
+
+    if (assigned.length) {
+      const memberPermissions = getCoachPermissions(input.base_role, system ? permissions : [...permissions, `title:${name}`]);
+      const { error: syncError } = await supabase.from('organization_members')
+        .update({ permissions: memberPermissions })
+        .eq('organization_id', orgId).eq('role', input.base_role)
+        .neq('status', 'removed').in('id', assigned.map(member => member.id));
+      if (syncError) {
+        const rollback = existing
+          ? supabase.from('organization_roles').update({
+            name: existing.name, permissions: existing.permissions, description: existing.description,
+            is_system: existing.is_system, updated_at: existing.updated_at ?? null,
+          })
+          : supabase.from('organization_roles').delete();
+        const { error: rollbackError } = await rollback.eq('organization_id', orgId).eq('id', saved.id).eq('updated_at', updatedAt);
+        if (rollbackError) console.error('Could not roll back role definition:', rollbackError);
+        throw syncError;
       }
     }
-  } catch (e) {
-    console.warn('organization_roles table not accessible', e);
+    return { success: true };
+  } catch (error) {
+    console.error('Could not save role:', error);
+    return { success: false, error: saveError };
   }
+}
 
-  // Synchronize permissions to active members who hold this role or custom title
+export async function deleteOrganizationRole(roleId: string) {
+  const manager = await getRoleManager();
+  if (!manager) return { success: false, error: 'Chỉ Chủ trung tâm và Quản trị viên có thể xóa vai trò.' };
+  const { orgId, supabase } = manager;
   try {
-    if (isSystem) {
-      // Update permissions of members with this system role (who do not have a custom title overriding it)
-      await supabase
-        .from('organization_members')
-        .update({ permissions: data.permissions })
-        .eq('organization_id', orgId)
-        .eq('role', data.base_role)
-        .or('custom_role_title.is.null,custom_role_title.eq.');
-    } else {
-      // Update permissions of members with this custom title
-      const titleTag = `title:${data.name.trim()}`;
-      const permsWithTag = [...data.permissions.filter(p => !p.startsWith('title:')), titleTag];
-
-      await supabase
-        .from('organization_members')
-        .update({ permissions: permsWithTag, role: data.base_role })
-        .eq('organization_id', orgId)
-        .eq('custom_role_title', data.name.trim());
+    const definitions = await getRoleDefinitions(orgId, supabase);
+    const role = definitions.find(item => item.id === roleId);
+    if (!role || isSystemRole(role.code)) return { success: false, error: 'Vai trò này không thể xóa.' };
+    const [{ data: members, error: membersError }, invitations] = await Promise.all([
+      memberRoleReferences(orgId, supabase),
+      pendingRoleReferences(orgId, supabase),
+    ]);
+    if (membersError) throw membersError;
+    if ([...(members ?? []), ...invitations].some(row => titleKey(roleTitle(row)) === titleKey(role.name))) {
+      return { success: false, error: 'Vai trò này đang được dùng bởi thành viên hoặc lời mời.' };
     }
-  } catch (syncErr) {
-    console.warn('Failed to sync members permissions', syncErr);
-  }
 
-  return { success: true };
+    const { data, error } = await supabase.from('organization_roles').delete()
+      .eq('id', roleId).eq('organization_id', orgId)
+      .filter('updated_at', role.updated_at ? 'eq' : 'is', role.updated_at ?? null)
+      .select('id').maybeSingle();
+    if (error) throw error;
+    return data ? { success: true } : { success: false, error: 'Vai trò vừa được thay đổi. Hãy tải lại và thử lại.' };
+  } catch (error) {
+    console.error('Could not delete role:', error);
+    return { success: false, error: 'Không xóa được vai trò. Vui lòng thử lại.' };
+  }
 }
 
-export async function deleteOrganizationRole(roleId: string, roleCode: string): Promise<{ success: boolean; error?: string }> {
-  const context = await getCurrentOrganizationContext();
-  if (!context || !context.organization) {
-    return { success: false, error: 'Chưa đăng nhập.' };
-  }
-
-  if (context.membership?.role !== 'admin' && context.membership?.role !== 'owner') {
-    return { success: false, error: 'Chỉ Quản trị viên hoặc Chủ trung tâm mới có quyền xóa vai trò.' };
-  }
-
-  if (DEFAULT_ROLES_CONFIG.some(d => d.code === roleCode)) {
-    return { success: false, error: 'Không thể xóa các vai trò cốt lõi của hệ thống.' };
-  }
-
-  const supabase = await createClient();
-  const orgId = context.organization.id;
-
-  try {
-    await supabase
-      .from('organization_roles')
-      .delete()
-      .eq('id', roleId)
-      .eq('organization_id', orgId);
-  } catch (e: any) {
-    console.warn('Error deleting role from table', e);
-  }
-
-  return { success: true };
+export async function resetRolePermissionsToDefault(role: OrganizationRole) {
+  if (role !== 'head_coach' && role !== 'assistant_coach') return { success: false, error: 'Vai trò này luôn có toàn quyền.' };
+  return saveOrganizationRole({ id: `default-${role}`, base_role: role, ...defaultRoles[role] });
 }
 
-export async function resetRolePermissionsToDefault(roleCode: OrganizationRole): Promise<{ success: boolean; error?: string }> {
-  const defaultConfig = DEFAULT_ROLES_CONFIG.find(d => d.code === roleCode);
-  if (!defaultConfig) {
-    return { success: false, error: 'Không tìm thấy vai trò mặc định.' };
-  }
-
-  return await saveOrganizationRole({
-    name: defaultConfig.name,
-    code: defaultConfig.code,
-    base_role: defaultConfig.base_role,
-    description: defaultConfig.description,
-    permissions: defaultConfig.permissions
-  });
+export function permissionsForAssignedRole(definitions: OrganizationRoleDefinition[], role: OrganizationRole, customTitle?: string) {
+  const key = titleKey(customTitle ?? '');
+  const definition = key
+    ? definitions.find(item => !isSystemRole(item.code) && titleKey(item.name) === key)
+    : (role === 'owner' || role === 'admin' ? undefined : definitions.find(item => item.code === role));
+  if (definition && definition.base_role !== role) return null;
+  const permissions = definition?.permissions ?? defaultRoles[role].permissions;
+  return getCoachPermissions(role, role === 'owner' ? [...permissions, 'manage_organization'] : permissions);
 }
-

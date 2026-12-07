@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { usePathname } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { useDashboardContext } from "@/app/(dashboard)/DashboardProvider";

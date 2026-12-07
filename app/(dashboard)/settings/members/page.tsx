@@ -1,5 +1,6 @@
 import { createClient } from '@/utils/supabase/server';
 import { getCurrentOrganizationContext } from '@/services/organization.service';
+import { getRoleDefinitions, isSystemRole } from '@/services/roles.service';
 import MembersClient from './MembersClient';
 import { redirect } from 'next/navigation';
 
@@ -34,16 +35,19 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     .eq('status', 'pending')
     .order('created_at', { ascending: false });
 
-  const [{ data: members }, { data: invitations }] = await Promise.all([
+  const [{ data: members, error: membersError }, { data: invitations, error: invitationsError }, roleDefinitions] = await Promise.all([
     membersQuery,
-    invitationsQuery
+    invitationsQuery,
+    isAdminOrOwner ? getRoleDefinitions(context.organization.id, supabase) : [],
   ]);
+  if (membersError || invitationsError) throw membersError ?? invitationsError;
   const params = await searchParams;
 
   return (
     <MembersClient 
       initialMembers={members || []}
       initialInvitations={invitations || []}
+      customRoles={roleDefinitions.filter(role => !isSystemRole(role.code))}
       currentUserRole={context.membership?.role}
       currentUserId={context.membership?.id}
       openInvite={isAdminOrOwner && params.invite === '1'}

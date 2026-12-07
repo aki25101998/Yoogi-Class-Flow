@@ -1,9 +1,5 @@
-import { LoadingSkeleton } from '@/app/components/ui/LoadingSkeleton';
+import { SettingsLoading } from '../components/SettingsLoading';
 
-export default function MembersLoading() {
-  return (
-    <div style={{ padding: '24px' }}>
-      <LoadingSkeleton />
-    </div>
-  );
+export default function Loading() {
+  return <SettingsLoading title="Đội ngũ" label="Đang tải đội ngũ…" />;
 }

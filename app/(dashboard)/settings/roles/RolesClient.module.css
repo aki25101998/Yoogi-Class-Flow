@@ -1,0 +1,143 @@
+.toolbar, .row, .title, .actions, .filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.toolbar, .row {
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.toolbar > :first-child {
+  width: min(100%, 320px);
+}
+
+.list, .form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.identity {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.title h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.identity p, .count, .access, .formHint {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.identity p {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  padding-inline-end: var(--space-1);
+}
+
+.access {
+  border-top: 1px solid var(--border-light);
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-2);
+}
+
+.access summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.permissions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permissions li {
+  background: var(--surface-hover);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+}
+
+.message, .error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.message {
+  background: var(--success-bg);
+  color: var(--text-main);
+}
+
+.error {
+  background: var(--danger-bg);
+  color: var(--text-main);
+}
+
+.form .formHint {
+  margin: 0;
+}
+
+.permissionGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-3);
+}
+
+.group {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.group legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+.permissionOption {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.permissionOption input {
+  flex-shrink: 0;
+  margin: 0.3em 0 0;
+  accent-color: var(--primary);
+}
+
+.permissionOption small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .toolbar > :first-child {
+    width: 100%;
+  }
+}

@@ -83,8 +83,7 @@ export async function getPlatformOrganizations(): Promise<{ success: boolean; da
         subscription_status,
         subscription_started_at,
         subscription_expires_at,
-        created_at,
-        owner:profiles!organizations_owner_id_fkey(name, email)
+        created_at
       `)
       .order('created_at', { ascending: false });
 
@@ -97,13 +96,23 @@ export async function getPlatformOrganizations(): Promise<{ success: boolean; da
       };
     }
 
-    // Map to PlatformOrganization
-    orgList = (orgs || []).map((o: any) => ({
+    const ownerIds = [...new Set((orgs ?? []).map(org => org.owner_id).filter(Boolean))];
+    const owners = new Map<string, { name: string | null; email: string | null }>();
+    // Keep each lookup small enough for PostgREST's URL and row limits.
+    for (let index = 0; index < ownerIds.length; index += 100) {
+      const { data, error } = await supabase.from('profiles')
+        .select('id, name, email')
+        .in('id', ownerIds.slice(index, index + 100));
+      if (error) console.error('Could not load platform owner profiles:', error);
+      for (const owner of data ?? []) owners.set(owner.id, owner);
+    }
+
+    orgList = (orgs ?? []).map(o => ({
       id: o.id,
       name: o.name,
       owner_id: o.owner_id,
-      owner_name: o.owner?.name || 'Chưa cập nhật',
-      owner_email: o.owner?.email || 'Chưa có email',
+      owner_name: owners.get(o.owner_id)?.name || 'Chưa cập nhật',
+      owner_email: owners.get(o.owner_id)?.email || 'Chưa có email',
       subscription_plan: o.subscription_plan || 'starter',
       subscription_status: o.subscription_status || 'active',
       subscription_started_at: o.subscription_started_at,

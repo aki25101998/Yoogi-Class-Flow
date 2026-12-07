@@ -1,4 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useEffectEvent, useId, useRef } from 'react';
+
+const ModalTitleId = createContext<string | undefined>(undefined);
+const openDialogs: HTMLElement[] = [];
+let previousOverflow = '';
+
+const focusable = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), summary';
 
 interface ModalProps {
   isOpen: boolean;
@@ -10,26 +16,56 @@ interface ModalProps {
 }
 
 export function Modal({ isOpen, onClose, title, maxWidth, style, children }: ModalProps) {
-  // Handle ESC key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const titleId = useId();
+  const container = useRef<HTMLDivElement>(null);
+  const close = useEffectEvent(onClose);
 
-  // Prevent background scrolling
   useEffect(() => {
-    if (isOpen) {
+    const dialog = container.current;
+    if (!isOpen || !dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    if (openDialogs.length === 0) {
+      previousOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
     }
+    openDialogs.push(dialog);
+    dialog.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!dialog || openDialogs.at(-1) !== dialog) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(dialog.querySelectorAll<HTMLElement>(focusable))
+        .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls.at(-1);
+      const active = document.activeElement;
+      if (!first || !last) {
+        event.preventDefault();
+      } else if (event.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = 'unset';
+      window.removeEventListener('keydown', handleKeyDown);
+      const wasTop = openDialogs.at(-1) === dialog;
+      const index = openDialogs.indexOf(dialog);
+      if (index !== -1) openDialogs.splice(index, 1);
+      if (openDialogs.length === 0) document.body.style.overflow = previousOverflow;
+      if (!wasTop) return;
+      const next = openDialogs.at(-1);
+      if (opener?.isConnected && (!next || next.contains(opener))) opener.focus();
+      else next?.focus();
     };
   }, [isOpen]);
 
@@ -40,27 +76,20 @@ export function Modal({ isOpen, onClose, title, maxWidth, style, children }: Mod
     ...(style || {})
   };
 
-  // If title is provided, use the legacy single-prop layout
-  if (title) {
-    return (
+  return (
+    <ModalTitleId.Provider value={titleId}>
       <div className="modal-overlay">
-        <div className="modal-container" role="dialog" aria-modal="true" style={Object.keys(containerStyle).length > 0 ? containerStyle : undefined}>
-          <ModalHeader title={title} onClose={onClose} />
-          <ModalBody>
-            {children}
-          </ModalBody>
+        <div ref={container} className="modal-container" role="dialog" aria-modal="true" aria-labelledby={titleId}
+          tabIndex={-1} style={containerStyle}>
+          {title ? (
+            <>
+              <ModalHeader title={title} onClose={onClose} />
+              <ModalBody>{children}</ModalBody>
+            </>
+          ) : children}
         </div>
       </div>
-    );
-  }
-
-  // Composite layout: caller provides <ModalHeader>, <ModalBody>, <ModalFooter>
-  return (
-    <div className="modal-overlay">
-      <div className="modal-container" role="dialog" aria-modal="true" style={Object.keys(containerStyle).length > 0 ? containerStyle : undefined}>
-        {children}
-      </div>
-    </div>
+    </ModalTitleId.Provider>
   );
 }
 
@@ -70,15 +99,16 @@ interface ModalHeaderProps {
 }
 
 export function ModalHeader({ title, onClose }: ModalHeaderProps) {
+  const titleId = useContext(ModalTitleId);
   return (
     <div className="modal-header">
-      <h2>{title}</h2>
+      <h2 id={titleId}>{title}</h2>
       {onClose && (
         <button
           type="button"
           onClick={onClose}
           className="modal-close-btn"
-          aria-label="Close modal"
+          aria-label="Đóng"
         >
           <span className="material-icons-round" style={{ fontSize: '20px' }}>close</span>
         </button>

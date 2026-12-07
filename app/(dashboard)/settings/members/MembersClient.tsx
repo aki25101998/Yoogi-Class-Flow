@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { inviteMemberAction, revokeInvitationAction, removeMemberAction, changeRoleAction, reactivateMemberAction, suspendMemberAction } from './actions';
 import { useDashboardContext } from '../../DashboardProvider';
-import { OrganizationRole } from '@/types/organization';
+import type { OrganizationRole, OrganizationRoleDefinition } from '@/types/organization';
 import { RoleBadge } from '@/app/components/ui/RoleBadge';
 import { ChangeRoleModal } from '@/app/components/ui/ChangeRoleModal';
 
@@ -20,13 +20,21 @@ import { EmptyState } from '@/app/components/ui/EmptyState';
 import styles from '@/app/styles/page-standard.module.css';
 import localStyles from './MembersClient.module.css';
 
-export default function MembersClient({ initialMembers: members, initialInvitations: invitations, currentUserRole, currentUserId, openInvite, showCoaches }: any) {
+export default function MembersClient({ initialMembers: members, initialInvitations: invitations, currentUserRole, currentUserId, openInvite, showCoaches, customRoles }: {
+  initialMembers: any[];
+  initialInvitations: any[];
+  currentUserRole?: OrganizationRole;
+  currentUserId?: string;
+  openInvite: boolean;
+  showCoaches: boolean;
+  customRoles: OrganizationRoleDefinition[];
+}) {
   const router = useRouter();
   const { context } = useDashboardContext();
   const queryClient = useQueryClient();
   const [isInviting, setIsInviting] = useState(!!openInvite);
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<OrganizationRole>('assistant_coach');
+  const [role, setRole] = useState('assistant_coach');
   const [inviteCustomTitle, setInviteCustomTitle] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -47,8 +55,12 @@ export default function MembersClient({ initialMembers: members, initialInvitati
   } | null>(null);
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [roleChangeLoading, setRoleChangeLoading] = useState(false);
+  const [roleChangeError, setRoleChangeError] = useState('');
 
   const isAdminOrOwner = currentUserRole === 'admin' || currentUserRole === 'owner';
+  const assignableRoles = customRoles.filter(item => item.base_role === 'head_coach' || item.base_role === 'assistant_coach'
+    || (item.base_role === 'admin' && currentUserRole === 'owner'));
+  const inviteRole = assignableRoles.find(item => `custom:${item.id}` === role);
 
   function refreshMembers() {
     void queryClient.invalidateQueries({ queryKey: ['coaches', context?.organization?.id] });
@@ -70,7 +82,8 @@ export default function MembersClient({ initialMembers: members, initialInvitati
     setError('');
     setLoading(true);
     try {
-      const res = await inviteMemberAction(email, role, inviteCustomTitle.trim() || undefined);
+      const res = await inviteMemberAction(email, inviteRole?.base_role ?? role as OrganizationRole,
+        inviteRole?.name ?? (inviteCustomTitle.trim() || undefined));
       if (res.success && res.invitationUrl) {
         setInvitationLink(res.invitationUrl);
         setCopyMessage('Đã tạo lời mời. Sao chép liên kết để gửi cho người được mời.');
@@ -152,20 +165,27 @@ export default function MembersClient({ initialMembers: members, initialInvitati
         name: member.profiles?.name || 'Thành viên' 
       });
       setIsRoleModalOpen(true);
+      setRoleChangeError('');
     }
   };
 
   const handleRoleSave = async (newRole: OrganizationRole, customTitle?: string) => {
     if (!selectedMember) return;
     setRoleChangeLoading(true);
-    const res = await changeRoleAction(selectedMember.id, newRole, customTitle);
-    setRoleChangeLoading(false);
-    if (res.success) {
-      setIsRoleModalOpen(false);
-      setSelectedMember(null);
-      refreshMembers();
-    } else {
-      alert(res.error || 'Lỗi khi thay đổi vai trò');
+    setRoleChangeError('');
+    try {
+      const res = await changeRoleAction(selectedMember.id, newRole, customTitle);
+      if (res.success) {
+        setIsRoleModalOpen(false);
+        setSelectedMember(null);
+        refreshMembers();
+      } else {
+        setRoleChangeError(res.error || 'Không đổi được vai trò.');
+      }
+    } catch {
+      setRoleChangeError('Không xác nhận được việc đổi vai trò. Hãy tải lại trang để kiểm tra.');
+    } finally {
+      setRoleChangeLoading(false);
     }
   };
 
@@ -323,22 +343,23 @@ export default function MembersClient({ initialMembers: members, initialInvitati
                   required 
                 />
                 <Select 
-                  label="Cấp độ vai trò hệ thống *"
+                  label="Vai trò"
                   value={role} 
-                  onChange={(e) => setRole(e.target.value as OrganizationRole)}
+                  onChange={(e) => setRole(e.target.value)}
                   options={[
                     { value: 'assistant_coach', label: 'Huấn luyện viên Phụ / Nhân viên' },
                     { value: 'head_coach', label: 'Huấn luyện viên Trưởng' },
-                    ...(currentUserRole === 'owner' ? [{ value: 'admin', label: 'Quản trị viên (Admin)' }] : [])
+                    ...(currentUserRole === 'owner' ? [{ value: 'admin', label: 'Quản trị viên' }] : []),
+                    ...assignableRoles.map(item => ({ value: `custom:${item.id}`, label: item.name })),
                   ]}
                 />
-                <Input 
+                {!inviteRole && <Input
                   label="Chức danh tùy chỉnh (Tùy chọn)"
                   type="text" 
                   value={inviteCustomTitle} 
                   onChange={e => setInviteCustomTitle(e.target.value)} 
                   placeholder="VD: Quản lý cơ sở, Lễ tân & CSKH, Trợ giảng..."
-                />
+                />}
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '8px' }}>
@@ -623,6 +644,9 @@ export default function MembersClient({ initialMembers: members, initialInvitati
           currentRole={selectedMember.role}
           currentCustomTitle={selectedMember.customRoleTitle}
           memberName={selectedMember.name}
+          canAssignAdmin={currentUserRole === 'owner'}
+          availableRoles={assignableRoles.map(item => ({ code: item.code, name: item.name, baseRole: item.base_role, description: item.description }))}
+          error={roleChangeError}
           onSave={handleRoleSave}
           isLoading={roleChangeLoading}
         />

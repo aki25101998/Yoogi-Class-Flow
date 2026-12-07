@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { addScheduleAction, updateScheduleAction, deleteScheduleAction } from './actions';
 import { useSchedule } from '@/hooks/useSchedule';
+import { LoadError } from '@/app/components/ui/LoadError';
+import { LoadingSkeleton } from '@/app/components/ui/LoadingSkeleton';
 import { useDashboardContext } from '../DashboardProvider';
 import { addBusinessDays, getBusinessDateString, parseBusinessDate } from '@/utils/date';
 import { getAttendanceHref } from '@/utils/attendance-navigation';
@@ -54,7 +56,7 @@ export default function ScheduleClient() {
   const { context } = useDashboardContext();
   const organizationId = context?.organization?.id;
 
-  const { schedules = [], classes = [], coaches = [], venues = [], isLoading } = useSchedule(organizationId);
+  const { schedules, classes, coaches, venues, isLoading, error: scheduleError, retrying, retry } = useSchedule(organizationId);
   const queryClient = useQueryClient();
 
   // View mode: 'daily' (default) | 'weekly' | 'class'
@@ -401,15 +403,10 @@ export default function ScheduleClient() {
       </Modal>
 
       {/* Main Content Area */}
-      {isLoading ? (
-        <Card>
-          <CardContent className="p-8 text-center text-muted">
-            <div className="flex flex-col items-center gap-3">
-              <span className="material-icons-round animate-spin text-3xl text-primary">sync</span>
-              <p className="text-sm font-medium">Đang tải toàn bộ lịch giảng dạy...</p>
-            </div>
-          </CardContent>
-        </Card>
+      {scheduleError ? (
+        <LoadError title="Không tải được lịch dạy" retry={retry} retrying={retrying} />
+      ) : isLoading ? (
+        <LoadingSkeleton label="Đang tải lịch dạy…" showHeader={false} />
       ) : (
         <>
           {/* ======================================================= */}

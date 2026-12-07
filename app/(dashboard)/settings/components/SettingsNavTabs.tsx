@@ -1,69 +1,40 @@
 'use client';
 
-import Link from 'next/link';
+import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { useDashboardContext } from '../../DashboardProvider';
 import { getSettingsLinks } from '@/utils/auth/settings-navigation';
+import { NavigationLink } from '@/app/components/ui/NavigationLink';
+import styles from './SettingsNavTabs.module.css';
 
 export function SettingsNavTabs() {
   const pathname = usePathname();
   const { context } = useDashboardContext();
   const tabs = getSettingsLinks(context);
+  const nav = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const container = nav.current;
+    const active = container?.querySelector('[aria-current="page"]');
+    if (!container || !active || container.scrollWidth <= container.clientWidth) return;
+    const tabBounds = active.getBoundingClientRect();
+    const bounds = container.getBoundingClientRect();
+    if (tabBounds.left < bounds.left || tabBounds.right > bounds.right) {
+      container.scrollLeft += tabBounds.left - bounds.left - (bounds.width - tabBounds.width) / 2;
+    }
+  }, [pathname]);
+
   if (!tabs.length) return null;
 
   return (
-    <nav aria-label="Cài đặt" style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      padding: '6px',
-      background: 'var(--surface)',
-      border: '1px solid var(--border-light)',
-      borderRadius: 'var(--radius-full)',
-      boxShadow: 'var(--shadow-sm)',
-      flexWrap: 'wrap',
-      width: '100%',
-      maxWidth: '100%',
-      marginBottom: 'var(--space-2)'
-    }}>
-      {tabs.map((tab) => {
-        const active = pathname === tab.route;
-        return (
-          <Link
-            key={tab.route}
-            href={tab.route}
-            prefetch={false}
-            aria-current={active ? 'page' : undefined}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 18px',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '0.875rem',
-              fontWeight: active ? 700 : 500,
-              textDecoration: 'none',
-              background: active ? 'var(--primary)' : 'transparent',
-              color: active ? 'var(--text-on-primary)' : 'var(--text-secondary)',
-              boxShadow: active ? 'var(--shadow-teal-glow)' : 'none',
-              transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-              flexShrink: 0
-            }}
-          >
-            <span 
-              className="material-icons-round" 
-              style={{ 
-                fontSize: '18px',
-                color: active ? '#ffffff' : 'var(--text-muted)'
-              }}
-            >
-              {tab.icon}
-            </span>
-            <span>{tab.label}</span>
-          </Link>
-        );
-      })}
+    <nav ref={nav} aria-label="Cài đặt" className={styles.tabs}>
+      {tabs.map(tab => (
+        <NavigationLink key={tab.route} href={tab.route} prefetch={false} className={styles.tab}
+          aria-current={pathname === tab.route ? 'page' : undefined}>
+          <span aria-hidden="true" className={`material-icons-round ${styles.icon}`}>{tab.icon}</span>
+          <span>{tab.label}</span>
+        </NavigationLink>
+      ))}
     </nav>
   );
 }
-

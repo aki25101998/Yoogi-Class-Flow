@@ -488,6 +488,36 @@ body {
   padding: 0 var(--space-2);
 }
 
+.navigation-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0.1875rem;
+  z-index: 10000;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--primary-light);
+}
+
+.navigation-progress::after {
+  content: '';
+  display: block;
+  width: 38%;
+  height: 100%;
+  background: var(--primary);
+  animation: navigation-progress 0.85s ease-in-out infinite;
+}
+
+@keyframes navigation-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(275%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-progress::after { animation: none; }
+}
+
 .app-page-header {
   display: flex;
   flex-wrap: wrap;

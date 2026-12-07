@@ -20,7 +20,7 @@ export function useFinance(
   const typeFilter = filters?.type || 'all';
   const paymentMethodFilter = filters?.paymentMethod || 'all';
 
-  const { data: rawTransactions = [], isLoading, error } = useQuery({
+  const { data: rawTransactions = [], isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['financeTransactions', organizationId, startDate, endDate, venueId],
     queryFn: async (): Promise<FinanceTransaction[]> => {
       if (!organizationId) return [];
@@ -44,7 +44,7 @@ export function useFinance(
           payment_method,
           created_at,
           updated_at,
-          venues:venue_id (
+          venues (
             id,
             name
           )
@@ -205,5 +205,7 @@ export function useFinance(
     expenseDistribution,
     isLoading,
     error,
+    refetch,
+    isFetching,
   };
 }

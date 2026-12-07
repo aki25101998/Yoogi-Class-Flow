@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useDashboardContext } from '../DashboardProvider';
 import { useMyAttendance } from '@/hooks/useMyAttendance';
 import { formatBusinessTime } from '@/utils/date';

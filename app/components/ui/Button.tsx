@@ -33,10 +33,11 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       ref={ref}
       className={classes}
       disabled={disabled || isLoading}
+      aria-busy={isLoading || undefined}
       {...props}
     >
       {isLoading && (
-        <svg className={styles.spinner} viewBox="0 0 24 24">
+        <svg aria-hidden="true" className={styles.spinner} viewBox="0 0 24 24">
           <circle className={styles.spinnerCircle} cx="12" cy="12" r="10" fill="none" strokeWidth="3" />
         </svg>
       )}

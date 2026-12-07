@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useDashboardContext } from '../DashboardProvider';
 import { useVenues } from '@/hooks/useVenues';
+import { LoadError } from '@/app/components/ui/LoadError';
 import { useFinancialReport } from '@/hooks/useFinancialReport';
 import type { FinancialReportFilters } from '@/types/financeReport';
 import type { TimeRangePreset } from '@/types/finance';
@@ -66,7 +67,7 @@ export default function FinanceReportsClient({ organizationId: propOrgId }: Fina
     venueId: 'ALL',
   });
 
-  const { data, isLoading, error } = useFinancialReport(organizationId, filters);
+  const { data, isLoading, error, refetch, isFetching } = useFinancialReport(organizationId, filters);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
@@ -132,26 +133,7 @@ export default function FinanceReportsClient({ organizationId: propOrgId }: Fina
 
       {/* 2. Loading / Error / Data States */}
       {error ? (
-        <div
-          style={{
-            padding: '2.5rem 1.5rem',
-            textAlign: 'center',
-            background: 'var(--surface)',
-            borderRadius: 'var(--radius-xl, 20px)',
-            border: '1px solid var(--border-light)',
-            color: 'var(--danger)',
-          }}
-        >
-          <span className="material-icons-round" style={{ fontSize: '48px', marginBottom: '12px' }}>
-            error_outline
-          </span>
-          <p style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: '6px' }}>
-            Không thể tải dữ liệu báo cáo tài chính
-          </p>
-          <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            {(error as Error)?.message || 'Vui lòng kiểm tra kết nối mạng hoặc thử lại sau.'}
-          </p>
-        </div>
+        <LoadError title="Không tải được báo cáo tài chính" retry={() => void refetch()} retrying={isFetching} />
       ) : isLoading || !data ? (
         <ReportsSkeleton />
       ) : (

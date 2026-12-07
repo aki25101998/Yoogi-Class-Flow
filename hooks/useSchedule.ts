@@ -7,6 +7,7 @@ export function useSchedule(organizationId: string | undefined) {
   const {
     data: schedules = [],
     isLoading: isSchedulesLoading,
+    error: schedulesError, refetch: retrySchedules, isFetching: fetchingSchedules,
   } = useQuery({
     queryKey: ['schedules', organizationId],
     queryFn: async () => {
@@ -38,7 +39,7 @@ export function useSchedule(organizationId: string | undefined) {
     enabled: !!organizationId,
   });
 
-  const { data: classes = [], isLoading: isClassesLoading } = useQuery({
+  const { data: classes = [], isLoading: isClassesLoading, error: classesError, refetch: retryClasses, isFetching: fetchingClasses } = useQuery({
     queryKey: ['activeClasses', organizationId, 'schedule'],
     queryFn: async () => {
       if (!organizationId) return [];
@@ -53,7 +54,7 @@ export function useSchedule(organizationId: string | undefined) {
     enabled: !!organizationId,
   });
 
-  const { data: coaches = [], isLoading: isCoachesLoading } = useQuery({
+  const { data: coaches = [], isLoading: isCoachesLoading, error: coachesError, refetch: retryCoaches, isFetching: fetchingCoaches } = useQuery({
     queryKey: ['activeCoaches', organizationId, 'schedule'],
     queryFn: async () => {
       if (!organizationId) return [];
@@ -65,13 +66,13 @@ export function useSchedule(organizationId: string | undefined) {
       if (error) throw error;
       return (data || []).map((coach: any) => ({
         id: coach.id,
-        name: coach.organization_members?.profiles?.name || 'Unknown'
+        name: coach.organization_members?.profiles?.name || 'Chưa có tên'
       }));
     },
     enabled: !!organizationId,
   });
 
-  const { data: venues = [], isLoading: isVenuesLoading } = useQuery({
+  const { data: venues = [], isLoading: isVenuesLoading, error: venuesError, refetch: retryVenues, isFetching: fetchingVenues } = useQuery({
     queryKey: ['activeVenues', organizationId],
     queryFn: async () => {
       if (!organizationId) return [];
@@ -92,6 +93,14 @@ export function useSchedule(organizationId: string | undefined) {
     classes,
     coaches,
     venues,
-    isLoading: isSchedulesLoading,
+    isLoading: isSchedulesLoading || isClassesLoading || isCoachesLoading || isVenuesLoading,
+    error: schedulesError || classesError || coachesError || venuesError,
+    retrying: fetchingSchedules || fetchingClasses || fetchingCoaches || fetchingVenues,
+    retry: () => Promise.all([
+      schedulesError && retrySchedules(),
+      classesError && retryClasses(),
+      coachesError && retryCoaches(),
+      venuesError && retryVenues(),
+    ]),
   };
 }

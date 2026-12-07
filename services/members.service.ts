@@ -2,6 +2,23 @@ import { createClient } from '@/utils/supabase/server';
 import { OrganizationRole } from '@/types/organization';
 import { getCurrentOrganizationContext } from './organization.service';
 import { getAppUrl } from '@/utils/app-url';
+import { getCoachPermissions, getRoleDefinitions, permissionsForAssignedRole } from './roles.service';
+
+async function resolveMembershipPermissions(
+  orgId: string,
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  role: OrganizationRole,
+  customTitle?: string,
+  customPermissions?: string[],
+) {
+  try {
+    if (customPermissions) return getCoachPermissions(role, customPermissions);
+    return permissionsForAssignedRole(await getRoleDefinitions(orgId, supabase), role, customTitle);
+  } catch (error) {
+    console.error('Could not resolve membership permissions:', error);
+    return null;
+  }
+}
 
 export async function inviteMember(
   email: string, 
@@ -14,6 +31,9 @@ export async function inviteMember(
 
   if (context.membership?.role !== 'admin' && context.membership?.role !== 'owner') {
     return { success: false, error: 'Permission denied: Only admin or owner can invite members' };
+  }
+  if (role === 'owner' || (role === 'admin' && context.membership.role !== 'owner')) {
+    return { success: false, error: 'Chỉ Chủ trung tâm có thể mời Quản trị viên.' };
   }
 
   const supabase = await createClient();
@@ -44,25 +64,9 @@ export async function inviteMember(
     return { success: false, error: 'Lời mời cho email này đã tồn tại và đang chờ xử lý.' };
   }
 
-  let permissions: string[] = [];
-  if (customPermissions && Array.isArray(customPermissions)) {
-    const baseCoachPerms = role === 'head_coach'
-      ? ['VIEW_CLASSES', 'VIEW_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_SALARY']
-      : role === 'assistant_coach'
-      ? ['VIEW_ASSIGNED_CLASSES', 'VIEW_ASSIGNED_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_MY_EARNINGS']
-      : [];
-    permissions = Array.from(new Set([...customPermissions, ...baseCoachPerms]));
-  } else {
-    if (role === 'head_coach') {
-      permissions = ['VIEW_CLASSES', 'VIEW_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_SALARY', 'manage_attendance'];
-    } else if (role === 'assistant_coach') {
-      permissions = ['VIEW_ASSIGNED_CLASSES', 'VIEW_ASSIGNED_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_MY_EARNINGS'];
-    } else if (role === 'admin') {
-      permissions = ['manage_coaches', 'manage_students', 'manage_venues', 'manage_schedule', 'manage_settings', 'manage_attendance', 'view_payroll', 'manage_members', 'manage_tuition', 'manage_finance'];
-    } else if (role === 'owner') {
-      permissions = ['manage_coaches', 'manage_students', 'manage_venues', 'manage_schedule', 'manage_settings', 'manage_attendance', 'view_payroll', 'manage_members', 'manage_organization', 'manage_tuition', 'manage_finance'];
-    }
-  }
+  const assigned = await resolveMembershipPermissions(context.organization.id, supabase, role, customRoleTitle, customPermissions);
+  if (!assigned) return { success: false, error: 'Không áp dụng được quyền cho vai trò này. Hãy tải lại và thử lại.' };
+  let permissions = assigned;
 
   const trimmedTitle = customRoleTitle?.trim() || '';
   permissions = permissions.filter(p => !p.startsWith('title:'));
@@ -245,6 +249,10 @@ export async function changeRole(
   if (!context || !context.organization) return { success: false, error: 'Not authenticated' };
   if (context.membership?.role !== 'admin' && context.membership?.role !== 'owner') return { success: false, error: 'Permission denied' };
   if (context.membership.id === memberId) return { success: false, error: 'Không thể tự thay đổi vai trò của bản thân.' };
+  if (newRole === 'owner') return { success: false, error: 'Hãy dùng chức năng chuyển quyền sở hữu để đổi Chủ trung tâm.' };
+  if (newRole === 'admin' && context.membership.role !== 'owner') {
+    return { success: false, error: 'Chỉ Chủ trung tâm có thể chỉ định Quản trị viên.' };
+  }
 
   const supabase = await createClient();
   
@@ -261,29 +269,13 @@ export async function changeRole(
   }
 
   // Prevent Admin from changing Owner's role
-  if (targetMember.role === 'owner' && context.membership.role !== 'owner') {
-    return { success: false, error: 'Quản trị viên không thể thay đổi vai trò của Chủ trung tâm.' };
+  if (targetMember.role === 'owner') {
+    return { success: false, error: 'Hãy dùng chức năng chuyển quyền sở hữu để đổi vai trò Chủ trung tâm.' };
   }
 
-  let permissions: string[] = [];
-  if (customPermissions && Array.isArray(customPermissions)) {
-    const baseCoachPerms = newRole === 'head_coach'
-      ? ['VIEW_CLASSES', 'VIEW_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_SALARY']
-      : newRole === 'assistant_coach'
-      ? ['VIEW_ASSIGNED_CLASSES', 'VIEW_ASSIGNED_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_MY_EARNINGS']
-      : [];
-    permissions = Array.from(new Set([...customPermissions, ...baseCoachPerms]));
-  } else {
-    if (newRole === 'head_coach') {
-      permissions = ['VIEW_CLASSES', 'VIEW_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_SALARY', 'manage_attendance'];
-    } else if (newRole === 'assistant_coach') {
-      permissions = ['VIEW_ASSIGNED_CLASSES', 'VIEW_ASSIGNED_STUDENTS', 'TAKE_ATTENDANCE', 'VIEW_ATTENDANCE', 'VIEW_SCHEDULE', 'VIEW_MY_EARNINGS'];
-    } else if (newRole === 'admin') {
-      permissions = ['manage_coaches', 'manage_students', 'manage_venues', 'manage_schedule', 'manage_settings', 'manage_attendance', 'view_payroll', 'manage_members', 'manage_tuition', 'manage_finance'];
-    } else if (newRole === 'owner') {
-      permissions = ['manage_coaches', 'manage_students', 'manage_venues', 'manage_schedule', 'manage_settings', 'manage_attendance', 'view_payroll', 'manage_members', 'manage_organization', 'manage_tuition', 'manage_finance'];
-    }
-  }
+  const assigned = await resolveMembershipPermissions(context.organization.id, supabase, newRole, customRoleTitle, customPermissions);
+  if (!assigned) return { success: false, error: 'Không áp dụng được quyền cho vai trò này. Hãy tải lại và thử lại.' };
+  let permissions = assigned;
 
   const trimmedTitle = customRoleTitle?.trim() || '';
   permissions = permissions.filter(p => !p.startsWith('title:'));
@@ -317,7 +309,7 @@ export async function changeRole(
   
   if (updateError) return { success: false, error: updateError.message };
   
-  const coachRole = newRole === 'admin' || newRole === 'owner' ? 'admin' : 'coach';
+  const coachRole = newRole === 'admin' ? 'admin' : 'coach';
   await supabase.from('coaches').update({ role: coachRole, permissions }).eq('organization_member_id', memberId);
   
   return { success: true };

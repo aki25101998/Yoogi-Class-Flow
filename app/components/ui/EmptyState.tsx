@@ -2,7 +2,7 @@ import React from 'react';
 
 interface EmptyStateProps {
   title: string;
-  description: string;
+  description?: string;
   icon?: string;
   action?: React.ReactNode;
   compact?: boolean;
@@ -38,14 +38,14 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         justifyContent: 'center',
         marginBottom: compact ? 'var(--space-2)' : 'var(--space-4)'
       }}>
-        <span className="material-icons-round" style={{ fontSize: compact ? '24px' : '32px', opacity: compact ? 0.8 : 1 }}>{icon}</span>
+        <span aria-hidden="true" className="material-icons-round" style={{ fontSize: compact ? '24px' : '32px', opacity: compact ? 0.8 : 1 }}>{icon}</span>
       </div>
-      <h3 style={{ fontSize: compact ? '1rem' : '1.25rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: 'var(--space-2)' }}>
+      <h3 style={{ fontSize: compact ? '1rem' : '1.25rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: description || action ? 'var(--space-2)' : '0' }}>
         {title}
       </h3>
-      <p style={{ color: 'var(--text-secondary)', fontSize: compact ? '0.8125rem' : '1rem', maxWidth: '400px', marginBottom: action ? 'var(--space-4)' : '0' }}>
+      {description && <p style={{ color: 'var(--text-secondary)', fontSize: compact ? '0.8125rem' : '1rem', maxWidth: '400px', marginBottom: action ? 'var(--space-4)' : '0' }}>
         {description}
-      </p>
+      </p>}
       {action}
     </div>
   );
