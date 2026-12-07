@@ -16,12 +16,21 @@ export function SettingsNavTabs() {
   useEffect(() => {
     const container = nav.current;
     const active = container?.querySelector('[aria-current="page"]');
-    if (!container || !active || container.scrollWidth <= container.clientWidth) return;
-    const tabBounds = active.getBoundingClientRect();
-    const bounds = container.getBoundingClientRect();
-    if (tabBounds.left < bounds.left || tabBounds.right > bounds.right) {
-      container.scrollLeft += tabBounds.left - bounds.left - (bounds.width - tabBounds.width) / 2;
-    }
+    if (!container || !active) return;
+    let cancelled = false;
+
+    const revealActiveTab = () => {
+      if (cancelled || container.scrollWidth <= container.clientWidth) return;
+      const tab = active.getBoundingClientRect();
+      const bounds = container.getBoundingClientRect();
+      if (tab.left < bounds.left || tab.right > bounds.right) {
+        container.scrollLeft += tab.left - bounds.left - (bounds.width - tab.width) / 2;
+      }
+    };
+
+    revealActiveTab();
+    void document.fonts.ready.then(revealActiveTab);
+    return () => { cancelled = true; };
   }, [pathname]);
 
   if (!tabs.length) return null;

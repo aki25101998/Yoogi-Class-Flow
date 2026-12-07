@@ -38,7 +38,13 @@
   outline-offset: -2px;
 }
 
-.icon { font-size: 1.125rem; }
+.icon {
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  font-size: 1.125rem;
+}
 
 @media (max-width: 640px) {
   .tabs {
