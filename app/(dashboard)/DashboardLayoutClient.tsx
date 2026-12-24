@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import Sidebar from "@/app/components/Sidebar";
+import { ClassAssistantProvider } from '@/app/components/assistant/ClassAssistant';
+import { canUseClassAssistant } from '@/utils/auth/class-assistant';
+import { useDashboardContext } from './DashboardProvider';
 
 interface DashboardLayoutClientProps {
   children: React.ReactNode;
@@ -10,8 +13,9 @@ interface DashboardLayoutClientProps {
 
 export default function DashboardLayoutClient({ children }: DashboardLayoutClientProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { context } = useDashboardContext();
 
-  return (
+  const layout = (
     <>
       {/* Mobile Top Bar */}
       <div className="mobile-topbar">
@@ -29,7 +33,7 @@ export default function DashboardLayoutClient({ children }: DashboardLayoutClien
           <span className="material-icons-round" style={{ fontSize: '1.2rem' }}>sports_martial_arts</span>
         </div>
         <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', letterSpacing: '-0.01em' }}>Yoogi Class Flow</span>
-        <Link href="/dashboard" className="mobile-today-link" onClick={() => setIsSidebarOpen(false)}>Hôm nay</Link>
+        <Link href="/dashboard" className="mobile-today-link" onClick={() => setIsSidebarOpen(false)}>Trang chính</Link>
       </div>
 
       <Sidebar 
@@ -43,4 +47,9 @@ export default function DashboardLayoutClient({ children }: DashboardLayoutClien
       </main>
     </>
   );
+
+  return canUseClassAssistant(context) ? (
+    <ClassAssistantProvider key={context.organization.id} organizationId={context.organization.id}
+      organizationName={context.organization.name}>{layout}</ClassAssistantProvider>
+  ) : layout;
 }

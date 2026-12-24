@@ -10,6 +10,7 @@ import type { ClassSession } from '@/services/session.service';
 import { useQueryClient } from '@tanstack/react-query';
 import { getAttendanceHref } from '@/utils/attendance-navigation';
 import { getCoachAttendanceWindow } from '@/utils/coach-attendance-window';
+import { canManageCoachAttendance } from '@/utils/auth/workspace-home';
 
 // UI Components
 import { PageHeader } from '@/app/components/ui/PageHeader';
@@ -108,6 +109,10 @@ export default function MyCheckinClient({ todayView = false }: { todayView?: boo
       <PageHeader 
         title={title}
         description={displayDate}
+        primaryAction={!todayView ? <div className={styles.sessionActions}>
+          <Link href="/my-attendance" className={styles.actionBtnSecondary}>Lịch sử chấm công</Link>
+          {canManageCoachAttendance(context) && <Link href="/coach-attendance" className={styles.actionBtnSecondary}>Duyệt công HLV</Link>}
+        </div> : undefined}
       />
       
       <div className={styles.listContainer}>
@@ -140,7 +145,6 @@ export default function MyCheckinClient({ todayView = false }: { todayView?: boo
               const durationStr = calculateDuration(s.startTime, s.endTime);
               const rawName = s.className || 'Lớp võ thuật';
               const displayName = rawName.toLowerCase().startsWith('lớp') ? rawName : `Lớp ${rawName}`;
-              const venueId = s.venueId;
               const own = s.coaches.find(coach => coach.coachId === coachId);
               const pending = pendingSession === (s.sessionId ?? s.scheduleId);
 
@@ -214,9 +218,6 @@ export default function MyCheckinClient({ todayView = false }: { todayView?: boo
                         onClick={() => handleAttendance(s, 'check_out')}>
                         {pending ? 'Đang ghi giờ' : 'Ghi giờ ra'}
                       </button>
-                    )}
-                    {venueId && (
-                      <Link href={`/training/${venueId}/classes/${s.classId}`} className={styles.actionBtnSecondary}>Xem lớp</Link>
                     )}
                     {['pending', 'scheduled', 'checked_in'].includes(s.status) && own?.approvalStatus !== 'approved' && !own?.requestReason && (
                       <button type="button" className={styles.actionBtnSecondary} disabled={!!pendingSession} onClick={() => handleRequest(s)}>

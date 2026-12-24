@@ -1,5 +1,7 @@
-import DashboardClient from './DashboardClient';
+import WorkspaceHome from './WorkspaceHome';
+import { DEFAULT_TIMEZONE } from '@/utils/date';
 
 export default function DashboardPage() {
-  return <DashboardClient />;
+  const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: DEFAULT_TIMEZONE }).format(new Date());
+  return <WorkspaceHome date={date} />;
 }

@@ -56,3 +56,11 @@ Dự án ưu tiên tái sử dụng components (`src/app/components/ui/`) và ho
 2. Tạo `.env.local` từ [mẫu cấu hình](.env.template) và điền thông tin Supabase của môi trường phát triển.
 3. Dựng database theo [hướng dẫn migration](database/README.md).
 4. Khởi động với `npm run dev`. Chạy `npm run lint`, `npm run typecheck` và `npm test` trước khi bàn giao thay đổi.
+
+## Trợ lý Yoogi
+
+Trang chính mở nhanh **Điểm danh học viên** và **Check-in giáo viên**. Chủ sở hữu và quản trị viên có thể mở **Trợ lý Yoogi** để thêm học viên hoặc cập nhật hồ sơ HLV trong trung tâm đang chọn.
+
+- Cập nhật cơ sở dữ liệu với [migration 051](database/rebuild/051_class_assistant.sql). Đặt `GEMINI_API_KEY` trong môi trường máy chủ để bật chat tiếng Việt. `GEMINI_MODEL` có thể dùng để chọn mô hình Gemini có hỗ trợ kết quả JSON.
+- Nhắn họ tên, ngày sinh và tên lớp hoặc cơ sở của học viên. Khi tìm được đúng lớp, Yoogi ghi danh học viên vào lớp đó để có thể điểm danh. Bạn có thể bổ sung thông tin trong cùng cuộc chat.
+- Gửi `.xlsx` hoặc `.xls`, tối đa 4 MB và 300 dòng dữ liệu. Đặt tên các tab **Học viên** và **HLV** nếu file có cả hai loại hồ sơ. Với HLV, dùng mã HLV, email hiện tại hoặc họ tên để tìm hồ sơ. Các trường như số điện thoại, tên hiển thị và chuyên môn được cập nhật theo cột có dữ liệu.

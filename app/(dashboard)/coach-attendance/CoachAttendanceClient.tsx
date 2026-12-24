@@ -13,8 +13,10 @@ import { Card, CardContent } from '@/app/components/ui/Card';
 import { Input, Select } from '@/app/components/ui/Input';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/app/components/ui/Modal';
 import { ExportButton } from '@/app/components/excel/ExportButton';
+import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { prepareCoachAttendanceAction, reviewCoachAttendanceAction } from '../dashboard/actions';
 import ExtraOccurrenceModal from './ExtraOccurrenceModal';
+import styles from '@/app/styles/page-standard.module.css';
 
 type Outcome = 'checked_in' | 'absent' | 'excused';
 const attendanceExport = {
@@ -104,7 +106,8 @@ export default function CoachAttendanceClient() {
 
   return (
     <div className="flex-col gap-6">
-      <PageHeader title="Duyệt công HLV" />
+      <PageHeader title="Duyệt công HLV" primaryAction={context?.coach?.id
+        ? <Link href="/my-checkin" className={styles.actionBtnSecondary}>Check-in của tôi</Link> : undefined} />
       <div className="flex gap-4" style={{ flexWrap: 'wrap', alignItems: 'end' }}>
         <Input type="date" label="Ngày dạy" value={date} onChange={event => { setDate(event.target.value); setCoachFilter(''); setVenueFilter(''); }} />
         <Select label="Địa điểm" value={venueFilter} onChange={event => setVenueFilter(event.target.value)}
