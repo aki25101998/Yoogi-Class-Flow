@@ -40,13 +40,20 @@ const chatSchema = {
   properties: {
     message: { type: 'string' },
     operations: {
-      type: 'array', maxItems: 15,
+      type: 'array',
       items: {
         type: 'object',
         properties: {
           kind: { type: 'string', enum: ['student', 'coach'] },
-          fields: { type: 'object', properties: Object.fromEntries(fields.map(field => [field, { type: 'string' }])) },
-          pendingIndex: { type: 'integer', description: 'Chỉ mục từ 0 của mục đang bổ sung trong pending. Bỏ qua nếu là yêu cầu mới.' },
+          fields: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { key: { type: 'string', enum: fields }, value: { type: 'string' } },
+              required: ['key', 'value'],
+            },
+          },
+          pendingIndex: { type: 'integer' },
         },
         required: ['kind', 'fields'],
       },
@@ -58,6 +65,7 @@ const chatSchema = {
 const chatInstruction = `Bạn là trợ lý nhập hồ sơ cho Yoogi Class Flow. Hãy hiểu tiếng Việt tự nhiên và trích xuất JSON.
 Chỉ trích xuất hai thao tác người dùng đang thực sự yêu cầu: thêm học viên mới (student) và cập nhật HLV hiện có (coach).
 Câu như “Có bé Nguyễn Gia An mới, sinh 15/09/2016, học lớp Taekwondo 1” là yêu cầu thêm học viên.
+fields chứa từng cặp key và value. Mỗi key chỉ xuất hiện một lần cho mỗi hồ sơ.
 Nếu người dùng chỉ hỏi hướng dẫn, đưa ví dụ, yêu cầu xem trước, hủy hoặc muốn thao tác khác, trả operations rỗng và message ngắn bằng tiếng Việt.
 Máy chủ sẽ kiểm tra và lưu. Không dùng message để báo đã lưu. Với yêu cầu thao tác, để message rỗng.
 
@@ -69,8 +77,9 @@ Email HLV chỉ dùng để tìm hồ sơ. Nếu người dùng muốn đổi em
 
 Giữ nguyên cách viết tên riêng, lớp, cơ sở và các số nhận dạng. Không tự suy đoán ngày sinh, số điện thoại hay bất kỳ dữ liệu còn thiếu nào.
 Trả ngày sinh theo ngày/tháng/năm hoặc YYYY-MM-DD khi có đủ ngày, tháng, năm. Bỏ qua trường chưa được cung cấp, không dùng chuỗi trống để xóa dữ liệu.
-pending chứa duy nhất các thao tác chưa lưu. Nếu tin nhắn mới rõ ràng bổ sung cho một mục pending, hợp nhất thông tin cũ của chính mục đó với thông tin bổ sung.
-Khi bổ sung một mục, đặt pendingIndex bằng chỉ mục từ 0 của mục đó trong pending. Chỉ trả các mục được đề cập trong tin nhắn hiện tại.
+pending chứa duy nhất các thao tác chưa lưu. Nếu tin nhắn mới rõ ràng bổ sung cho một mục pending, đặt pendingIndex bằng chỉ mục từ 0 của mục đó.
+Chỉ trả thông tin mới hoặc được sửa trong tin nhắn hiện tại khi bổ sung. Máy chủ sẽ ghép với thông tin cũ.
+Chỉ trả các mục được đề cập trong tin nhắn hiện tại.
 Nếu có nhiều mục pending và không rõ tin nhắn đang nói về ai, hỏi lại và trả operations rỗng.
 Nếu tin nhắn là yêu cầu nhập hơn 15 hồ sơ, hướng dẫn gửi Excel và trả operations rỗng.`;
 
@@ -78,10 +87,14 @@ export async function interpretChat(message: string, pending: AssistantOperation
   const raw = asRecord(await generateStructured(chatInstruction, { message, pending }, chatSchema));
   const operations = Array.isArray(raw.operations)
     ? raw.operations.slice(0, 15).flatMap(value => {
-      const operation = cleanOperation(value);
+      const item = asRecord(value);
+      const entries = Array.isArray(item.fields) ? item.fields.map(asRecord) : [];
+      const extracted = Object.fromEntries(entries.flatMap(({ key, value }) => typeof key === 'string' ? [[key, value]] : []));
+      const operation = cleanOperation({ kind: item.kind, fields: extracted });
       if (!operation) return [];
-      const index = asRecord(value).pendingIndex;
+      const index = item.pendingIndex;
       const pendingIndex = typeof index === 'number' && Number.isInteger(index) && pending[index]?.kind === operation.kind ? index : undefined;
+      if (pendingIndex !== undefined) operation.fields = { ...pending[pendingIndex].fields, ...operation.fields };
       return [{ operation, pendingIndex }];
     })
     : [];
