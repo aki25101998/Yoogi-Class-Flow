@@ -56,3 +56,9 @@ Dự án ưu tiên tái sử dụng components (`src/app/components/ui/`) và ho
 2. Tạo `.env.local` từ [mẫu cấu hình](.env.template) và điền thông tin Supabase của môi trường phát triển.
 3. Dựng database theo [hướng dẫn migration](database/README.md).
 4. Khởi động với `npm run dev`. Chạy `npm run lint`, `npm run typecheck` và `npm test` trước khi bàn giao thay đổi.
+
+## Trợ lý AI
+
+Chủ sở hữu và quản trị viên mở trợ lý bằng nút nhỏ ở góc dưới bên phải. Trợ lý có thể thêm học viên, ghi danh vào lớp hiện có và cập nhật thông tin HLV từ tin nhắn hoặc Excel. Lịch sử gần nhất trong 48 giờ gắn với tài khoản và trung tâm đang chọn.
+
+Đặt `GEMINI_API_KEY` trong môi trường máy chủ. Kiểm tra Supabase đã áp dụng [migration 051](database/rebuild/051_class_assistant.sql) cho thao tác hồ sơ và [migration 052](database/rebuild/052_class_assistant_chat.sql) cho lịch sử. Trên cơ sở dữ liệu đã có migration 051, chỉ cần áp dụng migration 052.

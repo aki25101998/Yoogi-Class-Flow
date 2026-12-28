@@ -50,3 +50,5 @@
 048_recurring_schedule_writes.sql
 049_coach_payroll_periods.sql
 050_extra_class_occurrences.sql
+051_class_assistant.sql
+052_class_assistant_chat.sql

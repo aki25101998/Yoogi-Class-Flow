@@ -39,6 +39,11 @@ try {
     assert.equal(new URL(response.headers.get('location'), baseUrl).pathname, '/training', route);
     await response.body?.cancel();
   }
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    const assistant = await fetch(`${baseUrl}/api/assistant`, { method, signal: AbortSignal.timeout(10_000) });
+    assert.equal(assistant.status, 401, method);
+    assert.match((await assistant.json()).error, /đăng nhập/);
+  }
   console.log(`Login, ${protectedRoutes.length} protected routes and two legacy redirects passed.`);
 } finally {
   server.close();

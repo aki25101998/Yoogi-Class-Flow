@@ -87,6 +87,43 @@ test('the migration manifest rebuilds and records each coach independently', asy
 
     await db.exec('SET ROLE authenticated');
     const setActor = ({ auth }) => db.query(`SELECT set_config('request.jwt.claim.sub', $1, false)`, [auth]);
+    const requestId = (await db.query('SELECT gen_random_uuid() AS id')).rows[0].id;
+    const applyAssistant = async (operations, id = requestId) => (await db.query(
+      'SELECT public.apply_class_assistant_operations($1, $2, $3::jsonb) AS result',
+      [org, id, operations ? JSON.stringify(operations) : null],
+    )).rows[0].result;
+    const assistantOperations = [
+      { kind: 'student', label: 'Học Viên Mới', fields: { name: 'Học Viên Mới', dob: '2016-09-15', class_name: 'Lớp Test class', parent_phone: '0901234567' } },
+      { kind: 'coach', label: 'coach-a', fields: { lookup_email: 'coach-a@example.invalid', phone: '0987654321', nickname: 'HLV A' } },
+      { kind: 'student', label: 'Thiếu Lớp', source: 'Students · dòng 3', fields: { name: 'Thiếu Lớp', dob: '2016-09-15', class_name: 'Lớp chưa có' } },
+    ];
+    await setActor(coaches[0]);
+    await assert.rejects(applyAssistant(assistantOperations), /quyền quản trị/);
+    await setActor({ auth: owner.auth_user_id });
+    const assistantResults = await applyAssistant(assistantOperations);
+    assert.deepEqual(assistantResults.map(row => row.outcome), ['created', 'updated', 'needs_input']);
+    assert.deepEqual(await applyAssistant(null), assistantResults);
+    const archiveChat = (actor = owner.auth_user_id) => db.query(`INSERT INTO public.class_assistant_chat
+      (organization_id, actor_id, request_id, message, reply) VALUES ($1, $2, $3, 'Chat test', '{}')
+      ON CONFLICT (organization_id, actor_id, request_id) DO NOTHING`, [org, actor, requestId]);
+    await archiveChat();
+    await archiveChat();
+    assert.equal((await db.query('SELECT message FROM public.class_assistant_chat')).rows.length, 1);
+    await assert.rejects(archiveChat(coaches[0].auth), /row-level security/);
+    await setActor(coaches[0]);
+    assert.deepEqual((await db.query('SELECT message FROM public.class_assistant_chat')).rows, []);
+    assert.equal((await db.query('DELETE FROM public.class_assistant_chat')).affectedRows, 0);
+    await setActor({ auth: owner.auth_user_id });
+    assert.equal((await db.query('DELETE FROM public.class_assistant_chat')).affectedRows, 1);
+    assert.deepEqual(await applyAssistant(null), assistantResults);
+    const duplicateRequest = (await db.query('SELECT gen_random_uuid() AS id')).rows[0].id;
+    assert.deepEqual((await applyAssistant(assistantOperations, duplicateRequest)).map(row => row.outcome), ['skipped', 'skipped', 'needs_input']);
+    assert.deepEqual((await db.query(`SELECT s.name, s.parent_phone, cs.class_id FROM public.students s
+      JOIN public.class_students cs ON cs.student_id = s.id WHERE s.organization_id = $1`, [org])).rows,
+    [{ name: 'Học Viên Mới', parent_phone: '0901234567', class_id: classId }]);
+    assert.deepEqual((await db.query('SELECT phone, nickname FROM public.coaches WHERE id = $1', [coaches[0].coach])).rows,
+      [{ phone: '0987654321', nickname: 'HLV A' }]);
+
     const record = async (operation) => (await db.query(`SELECT public.record_coach_attendance($1, $2, $3, $4, NULL, $5) AS result`,
       [org, classId, planned.date, planned.id, operation])).rows[0].result;
 
