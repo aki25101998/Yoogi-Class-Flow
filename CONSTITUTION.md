@@ -1,6 +1,6 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 1.9.9<br>
+> **Phiên bản:** 2.0.0<br>
 > **Cập nhật lần cuối:** 2026-12-28<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
@@ -870,6 +870,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-11-06 | 1.9.7 | Chuẩn hóa và căn đều bố cục danh sách Thành viên & Lời mời (/settings/members): Khắc phục triệt để tình trạng các huy hiệu Vai trò (RoleBadge: HLV Trưởng, HLV Phụ, Quản trị viên) và Trạng thái (Hoạt động, Chờ chấp thuận) bị lệch cột, xô lệch và lộn xộn do flexbox space-between; tái cấu trúc sang CSS Grid 4 cột chuẩn (.listHeader, .memberCard, .invitationCard trong MembersClient.module.css): Cột 1 Thành viên (Avatar + Tên + Email), Cột 2 Vai trò (RoleBadge căn đều 170px), Cột 3 Trạng thái (Badge căn đều 140px), Cột 4 Thao tác (căn phải). Bổ sung thanh tiêu đề cột cho desktop/tablet và responsive grid thích ứng trên mobile |
 | 2026-12-07 | 1.9.8 | Trang Hôm nay theo vai trò, hướng dẫn tạo ca đầu tiên, điểm danh theo ngày và mã ca, quản lý tài khoản tại Đội ngũ, Quản trị dữ liệu riêng, tinh gọn menu và tải dữ liệu theo yêu cầu. |
 | 2026-12-28 | 1.9.9 | Sửa lỗi xóa toàn bộ dữ liệu tổ chức (`053_fix_reset_organization_data.sql`): thay hàm bọc cũ bằng hàm `reset_organization_data` nguyên tử duy nhất (xóa `salary_rule_tiers` theo `rule_id`, bỏ bảng cũ `teacher_salary_sessions`, ánh xạ `version_history.created_by` sang `profiles.id`, xử lý `venue_coaches` nếu tồn tại, tắt trigger audit trong khối giao dịch duy nhất và gỡ hàm cũ `reset_organization_data_before_coach_payroll`). |
+| 2026-12-28 | 2.0.0 | Nâng cấp Trợ lý AI toàn hệ thống (`054_assistant_full_management.sql`): kiến trúc Gemini Function Calling + 10 module công cụ (`services/assistant/tools/*`) khớp chặt quyền DB/RLS; mở chat cho mọi thành viên active (kể cả HLV, chỉ đọc/xóa lịch sử của mình); thêm `assistant_pending_actions` (client SELECT-only) và `assistant_request_runs` (idempotency) qua 8 RPC `service_role`-only; thêm API `/api/assistant/confirm` & thẻ `ConfirmationCard` bắt buộc xác nhận cho thao tác xóa/tài chính/lương/phân quyền/duyệt công/hàng loạt (chặn vĩnh viễn `reset_organization_data` và `restore_organization_version`); chặn tự duyệt công trong `review_coach_attendance`; thêm RPC nguyên tử `reset_finance_categories_to_default`, `swap_class_head_coach`, `reorder_organization_belt`; sửa lỗi bảo mật `services/members.service.ts` (bảo vệ owner, lọc `organization_id`, bỏ ghi cột `coaches.role`/`permissions` đã xóa). |
 
 ---
 

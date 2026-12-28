@@ -235,6 +235,7 @@ test('the migration manifest rebuilds and records each coach independently', asy
       FOR EACH ROW EXECUTE FUNCTION public.capture_version_history();
     `);
     const otherOrg = (await db.query(`INSERT INTO public.organizations (name, owner_id) VALUES ('Other studio', $1) RETURNING id`, [owner.id])).rows[0].id;
+    await db.query(`INSERT INTO public.organization_members (organization_id, user_id, role) VALUES ($1, $2, 'owner')`, [otherOrg, owner.id]);
     await db.query(`INSERT INTO public.venues (organization_id, name) VALUES ($1, 'Other venue')`, [otherOrg]);
     const ruleId = (await db.query(`
       INSERT INTO public.salary_rules (organization_id, name, calculation_type, scope_type, amount)
@@ -299,6 +300,121 @@ test('the migration manifest rebuilds and records each coach independently', asy
       [org],
     )).rows;
     assert.deepEqual(resetHistory, [{ action_type: 'RESTORE', created_by: owner.id }]);
+
+    // Verify 054_assistant_full_management.sql RLS, service_role-only RPCs, self-review block, and atomic helpers.
+    const assistantCoachAuth = coaches[0].auth;
+    const otherCoachAuth = coaches[1].auth;
+    const coachMember = (await db.query(`INSERT INTO public.organization_members (organization_id, user_id, role, permissions)
+      VALUES ($1, (SELECT id FROM public.profiles WHERE auth_user_id = $2), 'head_coach', '["manage_attendance"]'::jsonb) RETURNING id`,
+      [otherOrg, assistantCoachAuth])).rows[0].id;
+    const coachInOther = (await db.query(`INSERT INTO public.coaches (organization_id, organization_member_id, status)
+      VALUES ($1, $2, 'active') RETURNING id`, [otherOrg, coachMember])).rows[0].id;
+    const secondMember = (await db.query(`INSERT INTO public.organization_members (organization_id, user_id, role)
+      VALUES ($1, (SELECT id FROM public.profiles WHERE auth_user_id = $2), 'assistant_coach') RETURNING id`,
+      [otherOrg, otherCoachAuth])).rows[0].id;
+    const coachTwoInOther = (await db.query(`INSERT INTO public.coaches (organization_id, organization_member_id, status)
+      VALUES ($1, $2, 'active') RETURNING id`, [otherOrg, secondMember])).rows[0].id;
+
+    // 1. Coaches can read/insert/delete only their own class_assistant_chat rows in an active org.
+    const chatReqA = (await db.query('SELECT gen_random_uuid() AS id')).rows[0].id;
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: assistantCoachAuth });
+    await db.query(`INSERT INTO public.class_assistant_chat (organization_id, actor_id, request_id, message, reply)
+      VALUES ($1, $2, $3, 'Coach chat', '{}')`, [otherOrg, assistantCoachAuth, chatReqA]);
+    assert.equal((await db.query('SELECT message FROM public.class_assistant_chat WHERE organization_id = $1', [otherOrg])).rows.length, 1);
+    await setActor({ auth: otherCoachAuth });
+    assert.equal((await db.query('SELECT message FROM public.class_assistant_chat WHERE organization_id = $1', [otherOrg])).rows.length, 0);
+    assert.equal((await db.query('DELETE FROM public.class_assistant_chat WHERE request_id = $1', [chatReqA])).affectedRows, 0);
+
+    // 2. authenticated cannot write assistant_pending_actions/assistant_request_runs or call service_role RPCs.
+    await setActor({ auth: assistantCoachAuth });
+    await assert.rejects(db.query(`INSERT INTO public.assistant_pending_actions
+      (organization_id, actor_id, chat_request_id, tool_name, args, preview, risk_category)
+      VALUES ($1, $2, $3, 'delete_student', '{}', '{}', 'delete')`, [otherOrg, assistantCoachAuth, chatReqA]), /permission denied/);
+    await assert.rejects(db.query(`SELECT public.claim_assistant_request_run($1, $2, $3)`,
+      [otherOrg, assistantCoachAuth, chatReqA]), /permission denied/);
+    await assert.rejects(db.query(`SELECT public.create_assistant_pending_action($1, $2, $3, 'delete_student', '{}', '{}', 'delete')`,
+      [otherOrg, assistantCoachAuth, chatReqA]), /permission denied/);
+
+    // 3. service_role RPCs enforce atomic claims, expiry, cancel-vs-executing, and failed->running updated_at.
+    await db.exec('RESET ROLE; SET ROLE service_role;');
+    const runReq = (await db.query('SELECT gen_random_uuid() AS id')).rows[0].id;
+    assert.deepEqual((await db.query('SELECT public.claim_assistant_request_run($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, runReq])).rows[0].r, { state: 'claimed' });
+    assert.deepEqual((await db.query('SELECT public.claim_assistant_request_run($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, runReq])).rows[0].r, { state: 'running' });
+    await db.query(`SELECT public.complete_assistant_request_run($1, $2, $3, 'failed', NULL)`, [otherOrg, assistantCoachAuth, runReq]);
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE public.assistant_request_runs SET updated_at = now() - interval '5 minutes' WHERE request_id = $1`, [runReq]);
+    await db.exec('SET ROLE service_role');
+    assert.deepEqual((await db.query('SELECT public.claim_assistant_request_run($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, runReq])).rows[0].r, { state: 'claimed' });
+    await db.exec('RESET ROLE');
+    const refreshedAge = (await db.query(`SELECT extract(epoch FROM (now() - updated_at))::int AS age FROM public.assistant_request_runs WHERE request_id = $1`, [runReq])).rows[0].age;
+    assert.ok(refreshedAge < 10, `Expected updated_at refreshed on failed->running, got age=${refreshedAge}`);
+    await db.exec('SET ROLE service_role');
+    await db.query(`SELECT public.complete_assistant_request_run($1, $2, $3, 'completed', '{"message":"ok"}'::jsonb)`, [otherOrg, assistantCoachAuth, runReq]);
+    assert.equal((await db.query('SELECT public.claim_assistant_request_run($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, runReq])).rows[0].r.state, 'completed');
+
+    const createdAction = (await db.query(`SELECT (public.create_assistant_pending_action(
+      $1, $2, $3, 'delete_student', '{"student_id":"x"}'::jsonb, '{"title":"Xóa"}'::jsonb, 'delete')).id AS id`,
+      [otherOrg, assistantCoachAuth, chatReqA])).rows[0].id;
+    assert.equal((await db.query('SELECT public.claim_assistant_pending_action($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, createdAction])).rows[0].r.state, 'claimed');
+    assert.equal((await db.query('SELECT public.claim_assistant_pending_action($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, createdAction])).rows[0].r.state, 'conflict');
+    assert.equal((await db.query('SELECT public.cancel_assistant_pending_action($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, createdAction])).rows[0].r.state, 'conflict');
+    await db.query(`SELECT public.resolve_assistant_pending_action($1, $2, $3, 'confirmed', 'Done', NULL)`, [otherOrg, assistantCoachAuth, createdAction]);
+
+    const expiredAction = (await db.query(`SELECT (public.create_assistant_pending_action(
+      $1, $2, $3, 'delete_student', '{}'::jsonb, '{}'::jsonb, 'delete')).id AS id`,
+      [otherOrg, assistantCoachAuth, chatReqA])).rows[0].id;
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE public.assistant_pending_actions SET expires_at = now() - interval '1 minute' WHERE id = $1`, [expiredAction]);
+    await db.exec('SET ROLE service_role');
+    assert.equal((await db.query('SELECT public.claim_assistant_pending_action($1, $2, $3) AS r', [otherOrg, assistantCoachAuth, expiredAction])).rows[0].r.state, 'expired');
+
+    // Coach can SELECT own pending action (not other user's).
+    await db.exec('RESET ROLE; SET ROLE authenticated;');
+    await setActor({ auth: assistantCoachAuth });
+    assert.equal((await db.query('SELECT id FROM public.assistant_pending_actions WHERE id = $1', [createdAction])).rows.length, 1);
+    await setActor({ auth: otherCoachAuth });
+    assert.equal((await db.query('SELECT id FROM public.assistant_pending_actions WHERE id = $1', [createdAction])).rows.length, 0);
+
+    // 4. Suspended org blocks class_assistant_chat & assistant_pending_actions reads.
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE public.organizations SET subscription_status = 'suspended' WHERE id = $1`, [otherOrg]);
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: assistantCoachAuth });
+    assert.equal((await db.query('SELECT message FROM public.class_assistant_chat WHERE organization_id = $1', [otherOrg])).rows.length, 0);
+    await db.exec('RESET ROLE');
+    await db.query(`UPDATE public.organizations SET subscription_status = 'active' WHERE id = $1`, [otherOrg]);
+
+    // 5. review_coach_attendance blocks non-admin head_coach self-review.
+    const otherVenue = (await db.query(`SELECT id FROM public.venues WHERE organization_id = $1 LIMIT 1`, [otherOrg])).rows[0].id;
+    const otherClass = (await db.query(`INSERT INTO public.venue_classes (organization_id, venue_id, name, status)
+      VALUES ($1, $2, 'Other class', 'active') RETURNING id`, [otherOrg, otherVenue])).rows[0].id;
+    const selfSession = (await db.query(`INSERT INTO public.class_sessions (organization_id, class_id, coach_id, date, start_time, end_time, status)
+      VALUES ($1, $2, $3, '2026-12-01', '08:00', '09:00', 'checked_in') RETURNING id`, [otherOrg, otherClass, coachInOther])).rows[0].id;
+    const selfAssign = (await db.query(`INSERT INTO public.session_coaches (organization_id, session_id, coach_id, status, check_in_at, check_out_at)
+      VALUES ($1, $2, $3, 'checked_in', '2026-12-01T01:00:00Z', '2026-12-01T02:00:00Z') RETURNING id, revision`, [otherOrg, selfSession, coachInOther])).rows[0];
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: assistantCoachAuth });
+    await assert.rejects(db.query(`SELECT public.review_coach_attendance($1, $2, $3, 'approve', 'checked_in', NULL, NULL, 'Self')`,
+      [otherOrg, selfAssign.id, selfAssign.revision]), /tự duyệt/);
+
+    // 6. Atomic helpers: swap_class_head_coach, reorder_organization_belt, reset_finance_categories_to_default.
+    await db.exec('RESET ROLE');
+    await db.query(`INSERT INTO public.class_coaches (organization_id, class_id, coach_id, role)
+      VALUES ($1, $2, $3, 'HEAD_COACH'), ($1, $2, $4, 'ASSISTANT_COACH')`, [otherOrg, otherClass, coachInOther, coachTwoInOther]);
+    const beltA = (await db.query(`INSERT INTO public.organization_belts (organization_id, name, display_order) VALUES ($1, 'White', 1) RETURNING id`, [otherOrg])).rows[0].id;
+    const beltB = (await db.query(`INSERT INTO public.organization_belts (organization_id, name, display_order) VALUES ($1, 'Yellow', 2) RETURNING id`, [otherOrg])).rows[0].id;
+    const beltC = (await db.query(`INSERT INTO public.organization_belts (organization_id, name, display_order) VALUES ($1, 'Green', 3) RETURNING id`, [otherOrg])).rows[0].id;
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    await db.query(`SELECT public.swap_class_head_coach($1, $2, $3)`, [otherOrg, otherClass, coachTwoInOther]);
+    const rolesAfterSwap = (await db.query(`SELECT coach_id, role FROM public.class_coaches WHERE class_id = $1 ORDER BY role`, [otherClass])).rows;
+    assert.deepEqual(rolesAfterSwap, [{ coach_id: coachInOther, role: 'ASSISTANT_COACH' }, { coach_id: coachTwoInOther, role: 'HEAD_COACH' }]);
+    await db.query(`SELECT public.reorder_organization_belt($1, $2, 1)`, [otherOrg, beltC]);
+    assert.deepEqual((await db.query(`SELECT id FROM public.organization_belts WHERE organization_id = $1 ORDER BY display_order`, [otherOrg])).rows.map(r => r.id),
+      [beltC, beltA, beltB]);
+    await db.query(`SELECT public.reset_finance_categories_to_default($1)`, [otherOrg]);
+    assert.ok((await db.query(`SELECT count(*)::int AS c FROM public.finance_categories WHERE organization_id = $1`, [otherOrg])).rows[0].c > 0);
   } finally {
     await db.close();
   }

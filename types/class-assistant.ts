@@ -19,7 +19,7 @@ export type AssistantOperation = {
   fields: Partial<Record<AssistantField, string>>;
 };
 
-export type AssistantOutcome = 'created' | 'updated' | 'skipped' | 'needs_input';
+export type AssistantOutcome = 'created' | 'updated' | 'skipped' | 'needs_input' | 'deleted' | 'queued';
 
 export interface AssistantResult {
   label: string;
@@ -28,10 +28,80 @@ export interface AssistantResult {
   detail: string;
 }
 
+export type AssistantModule =
+  | 'venues'
+  | 'classes'
+  | 'schedules'
+  | 'students'
+  | 'coaches'
+  | 'belts'
+  | 'attendance'
+  | 'tuition'
+  | 'finance'
+  | 'payroll'
+  | 'members'
+  | 'roles'
+  | 'settings';
+
+export type AssistantRiskCategory =
+  | 'delete'
+  | 'finance'
+  | 'payroll'
+  | 'permission'
+  | 'attendance_review'
+  | 'bulk'
+  | 'settings';
+
+export type AssistantPendingStatus =
+  | 'pending'
+  | 'executing'
+  | 'confirmed'
+  | 'cancelled'
+  | 'expired'
+  | 'failed';
+
+export interface AssistantPreviewField {
+  label: string;
+  value: string;
+  before?: string;
+}
+
+export interface AssistantActionPreview {
+  title: string;
+  summary: string;
+  fields: AssistantPreviewField[];
+  warning?: string;
+  confirmLabel?: string;
+}
+
+export interface AssistantPendingAction {
+  id: string;
+  chatRequestId: string;
+  toolName: string;
+  riskCategory: AssistantRiskCategory;
+  status: AssistantPendingStatus;
+  preview: AssistantActionPreview;
+  resultSummary?: string | null;
+  errorMessage?: string | null;
+  createdAt: string;
+  expiresAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface AssistantEntityRef {
+  kind: string;
+  id: string;
+  label: string;
+}
+
 export interface AssistantReply {
   message: string;
   results: AssistantResult[];
   pending: AssistantOperation[];
+  pendingActionIds?: string[];
+  pendingActions?: AssistantPendingAction[];
+  affectedModules?: AssistantModule[];
+  entityRefs?: AssistantEntityRef[];
 }
 
 export interface AssistantChatTurn {

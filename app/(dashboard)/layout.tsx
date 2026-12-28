@@ -5,7 +5,7 @@ import { isFounderEmail, FOUNDER_EMAIL } from "@/services/platform-admin.service
 import Link from "next/link";
 import { logout } from "@/app/actions/auth.actions";
 import ClassAssistant from '@/app/components/assistant/ClassAssistant';
-import { canUseClassAssistant } from '@/utils/auth/class-assistant';
+import { canImportAssistantExcel, canUseClassAssistant } from '@/utils/auth/class-assistant';
 
 export default async function DashboardLayout({
   children,
@@ -203,8 +203,16 @@ export default async function DashboardLayout({
         {children}
       </DashboardLayoutClient>
       {canUseClassAssistant(context) && (
-        <ClassAssistant key={`${user.id}:${context.organization.id}`} organizationId={context.organization.id}
-          organizationName={context.organization.name} userId={user.id} userName={context.profile?.name || userData.name} />
+        <ClassAssistant
+          key={`${user.id}:${context.organization.id}`}
+          organizationId={context.organization.id}
+          organizationName={context.organization.name}
+          userId={user.id}
+          userName={context.profile?.name || userData.name}
+          isAdminOrOwner={context.membership?.role === 'owner' || context.membership?.role === 'admin'}
+          canImportExcel={canImportAssistantExcel(context)}
+          hasCoachProfile={Boolean(context.coach?.id && context.coach?.status === 'active')}
+        />
       )}
     </DashboardProvider>
   );

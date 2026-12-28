@@ -53,3 +53,4 @@
 051_class_assistant.sql
 052_class_assistant_chat.sql
 053_fix_reset_organization_data.sql
+054_assistant_full_management.sql

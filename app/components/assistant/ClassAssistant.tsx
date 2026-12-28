@@ -3,13 +3,50 @@
 import Image from 'next/image';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { collectQueryPrefixes } from '@/services/assistant/invalidation';
 import {
-  ASSISTANT_FILE_LIMIT, ASSISTANT_HISTORY_MS, ASSISTANT_MESSAGE_LIMIT, ASSISTANT_ROW_LIMIT,
-  type AssistantChatTurn, type AssistantOperation, type AssistantReply, type AssistantResult,
+  ASSISTANT_FILE_LIMIT,
+  ASSISTANT_HISTORY_MS,
+  ASSISTANT_MESSAGE_LIMIT,
+  ASSISTANT_ROW_LIMIT,
+  type AssistantChatTurn,
+  type AssistantModule,
+  type AssistantOperation,
+  type AssistantPendingAction,
+  type AssistantReply,
+  type AssistantResult,
+  type AssistantRiskCategory,
 } from '@/types/class-assistant';
 import styles from './ClassAssistant.module.css';
 
-const outcomeLabels = { created: 'Đã thêm', updated: 'Đã cập nhật', skipped: 'Đã có', needs_input: 'Cần bổ sung' };
+const outcomeLabels: Record<AssistantResult['outcome'], string> = {
+  created: 'Đã thêm',
+  updated: 'Đã cập nhật',
+  skipped: 'Đã có',
+  needs_input: 'Cần bổ sung',
+  deleted: 'Đã xóa',
+  queued: 'Chờ xác nhận',
+};
+
+const riskLabels: Record<AssistantRiskCategory, { label: string; icon: string }> = {
+  delete: { label: 'Xóa', icon: 'delete_outline' },
+  finance: { label: 'Tài chính', icon: 'payments' },
+  payroll: { label: 'Lương', icon: 'account_balance_wallet' },
+  permission: { label: 'Phân quyền', icon: 'admin_panel_settings' },
+  attendance_review: { label: 'Chấm công', icon: 'fact_check' },
+  bulk: { label: 'Hàng loạt', icon: 'layers' },
+  settings: { label: 'Cài đặt', icon: 'settings' },
+};
+
+const statusLabels: Record<AssistantPendingAction['status'], string> = {
+  pending: 'Chờ xác nhận',
+  executing: 'Đang thực hiện…',
+  confirmed: 'Đã thực hiện',
+  cancelled: 'Đã hủy',
+  expired: 'Đã hết hạn',
+  failed: 'Thất bại',
+};
+
 const emptyHistory: AssistantChatTurn[] = [];
 const defaultTimezone = 'Asia/Ho_Chi_Minh';
 const dayFormat = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: defaultTimezone });
@@ -73,23 +110,134 @@ function ResultsCard({ results }: { results: AssistantResult[] }) {
   ) : <div className={styles.results}>{rows}</div>;
 }
 
-function AssistantBubble({ message, results }: { message: string; results?: AssistantResult[] }) {
+function ConfirmationCard({
+  action,
+  busy,
+  onDecide,
+}: {
+  action: AssistantPendingAction;
+  busy: boolean;
+  onDecide: (actionId: string, decision: 'confirm' | 'cancel') => void;
+}) {
+  const risk = riskLabels[action.riskCategory] ?? { label: 'Xác nhận', icon: 'shield' };
+  const isPending = action.status === 'pending';
+  const isExecuting = action.status === 'executing' || busy;
+  const isDanger = action.riskCategory === 'delete';
+
+  return (
+    <div className={styles.confirmCard} data-risk={action.riskCategory} data-status={action.status}>
+      <div className={styles.confirmHeader}>
+        <span className={styles.riskBadge} data-risk={action.riskCategory}>
+          <Icon name={risk.icon} />
+          {risk.label}
+        </span>
+        <span className={styles.confirmStatus} data-status={action.status}>
+          {statusLabels[action.status]}
+        </span>
+      </div>
+      <strong className={styles.confirmTitle}>{action.preview.title}</strong>
+      <p className={styles.confirmSummary}>{action.preview.summary}</p>
+      {!!action.preview.fields?.length && (
+        <dl className={styles.confirmFields}>
+          {action.preview.fields.map((field, index) => (
+            <div key={index}>
+              <dt>{field.label}</dt>
+              <dd>
+                {field.before ? <><s className={styles.beforeValue}>{field.before}</s> → {field.value}</> : field.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {action.preview.warning && <p className={styles.confirmWarning}>{action.preview.warning}</p>}
+      {action.resultSummary && <p className={styles.confirmResult}>{action.resultSummary}</p>}
+      {action.errorMessage && <p className={styles.confirmError}>{action.errorMessage}</p>}
+      {isPending && (
+        <div className={styles.confirmFooter}>
+          <small>Hết hạn lúc {clockFormat.format(new Date(action.expiresAt))}</small>
+          <div className={styles.confirmButtons}>
+            <button type="button" className={styles.cancelBtn} disabled={isExecuting} onClick={() => onDecide(action.id, 'cancel')}>
+              Hủy
+            </button>
+            <button
+              type="button"
+              className={isDanger ? styles.dangerBtn : styles.primaryBtn}
+              disabled={isExecuting}
+              onClick={() => onDecide(action.id, 'confirm')}
+            >
+              {isExecuting ? 'Đang xử lý…' : (action.preview.confirmLabel || 'Xác nhận')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssistantBubble({
+  message,
+  results,
+  pendingActions,
+  actingId,
+  onDecide,
+}: {
+  message: string;
+  results?: AssistantResult[];
+  pendingActions?: AssistantPendingAction[];
+  actingId?: string;
+  onDecide?: (actionId: string, decision: 'confirm' | 'cancel') => void;
+}) {
   return (
     <div className={styles.assistantRow} aria-label="Trợ lý AI">
       <YoogiAvatar />
       <div className={styles.assistantBody}>
         <div className={styles.assistantBubble}><p>{message}</p></div>
         {!!results?.length && <ResultsCard results={results} />}
+        {!!pendingActions?.length && onDecide && pendingActions.map(action => (
+          <ConfirmationCard key={action.id} action={action} busy={actingId === action.id} onDecide={onDecide} />
+        ))}
       </div>
     </div>
   );
 }
 
-export default function ClassAssistant({ organizationId, organizationName, userId, userName }: {
+function buildShortcuts(isAdminOrOwner: boolean, hasCoachProfile: boolean) {
+  if (isAdminOrOwner) {
+    return [
+      { icon: 'apartment', label: 'Cơ sở & lịch', draft: 'Tạo cơ sở ' },
+      { icon: 'person_add', label: 'Học viên', draft: 'Thêm học viên ' },
+      { icon: 'payments', label: 'Thu chi', draft: 'Báo cáo thu chi tháng này' },
+    ];
+  }
+  if (hasCoachProfile) {
+    return [
+      { icon: 'today', label: 'Lịch hôm nay', draft: 'Lịch dạy hôm nay của tôi' },
+      { icon: 'fact_check', label: 'Check-in', draft: 'Check-in ca dạy hôm nay' },
+      { icon: 'account_balance_wallet', label: 'Thu nhập', draft: 'Xem thu nhập của tôi' },
+    ];
+  }
+  return [
+    { icon: 'today', label: 'Lịch dạy', draft: 'Xem lịch dạy hôm nay' },
+    { icon: 'search', label: 'Tra cứu', draft: 'Tổng quan trung tâm' },
+  ];
+}
+
+export default function ClassAssistant({
+  organizationId,
+  organizationName,
+  userId,
+  userName,
+  isAdminOrOwner = false,
+  canImportExcel = false,
+  hasCoachProfile = false,
+}: {
   organizationId: string;
   organizationName: string;
   userId: string;
   userName: string;
+  isAdminOrOwner?: boolean;
+  canImportExcel?: boolean;
+  hasCoachProfile?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState(Date.now);
@@ -98,6 +246,7 @@ export default function ClassAssistant({ organizationId, organizationName, userI
   const [active, setActive] = useState<ActiveRequest>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [actingId, setActingId] = useState<string>();
   const [clearing, setClearing] = useState(false);
   const [unsavedTurns, setUnsavedTurns] = useState<AssistantChatTurn[]>([]);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -126,12 +275,14 @@ export default function ClassAssistant({ organizationId, organizationName, userI
   const cutoff = openedAt - ASSISTANT_HISTORY_MS;
   const byId = new Map((history.data || emptyHistory).map(turn => [turn.id, turn]));
   for (const turn of unsavedTurns) if (!byId.has(turn.id)) byId.set(turn.id, turn);
-  const turns = [...byId.values()].filter(turn => Date.parse(turn.sentAt) >= cutoff)
+  const turns = [...byId.values()]
+    .filter(turn => Date.parse(turn.sentAt) >= cutoff)
     .sort((first, second) => Date.parse(first.sentAt) - Date.parse(second.sentAt));
   const today = dayFormat.format(openedAt);
   const pending = turns.at(-1)?.reply.pending || [];
   const initial = userName.trim().charAt(0).toLocaleUpperCase('vi-VN') || 'B';
   const loadingHistory = history.isPending && history.isFetching;
+  const shortcuts = buildShortcuts(isAdminOrOwner, hasCoachProfile);
 
   useEffect(() => {
     if (isOpen && dialog.current && !dialog.current.open) {
@@ -144,6 +295,63 @@ export default function ClassAssistant({ organizationId, organizationName, userI
   useEffect(() => {
     if (isOpen && scrollArea.current) scrollArea.current.scrollTop = scrollArea.current.scrollHeight;
   }, [history.data, unsavedTurns, active, isOpen]);
+
+  function invalidateModules(modules: AssistantModule[] | undefined) {
+    if (!modules?.length) return;
+    const prefixes = collectQueryPrefixes(modules);
+    if (prefixes.size === 0) return;
+    void queryClient.invalidateQueries({
+      predicate: query => {
+        const key0 = String(query.queryKey[0]);
+        if (!prefixes.has(key0)) return false;
+        if (key0 === 'class_students_enrolled') return query.queryKey[2] === organizationId;
+        return query.queryKey[1] === organizationId;
+      },
+    });
+  }
+
+  function patchPendingAction(updated: AssistantPendingAction) {
+    const patchList = (list: AssistantChatTurn[]) => list.map(turn => {
+      if (!turn.reply.pendingActions?.some(a => a.id === updated.id)) return turn;
+      return {
+        ...turn,
+        reply: {
+          ...turn.reply,
+          pendingActions: turn.reply.pendingActions.map(a => a.id === updated.id ? updated : a),
+        },
+      };
+    });
+    queryClient.setQueryData<AssistantChatTurn[]>(historyKey, prev => prev ? patchList(prev) : prev);
+    setUnsavedTurns(prev => patchList(prev));
+  }
+
+  async function decideAction(actionId: string, decision: 'confirm' | 'cancel') {
+    if (actingId || clearing) return;
+    setActingId(actionId);
+    setNotice('');
+    try {
+      const response = await fetch('/api/assistant/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ organizationId, actionId, decision }),
+      });
+      const data = await response.json().catch(() => null) as {
+        action?: AssistantPendingAction;
+        affectedModules?: AssistantModule[];
+        error?: string;
+      } | null;
+      if (data?.action) patchPendingAction(data.action);
+      if (!response.ok) {
+        setNotice(data?.error || 'Chưa cập nhật được trạng thái xác nhận.');
+        return;
+      }
+      if (decision === 'confirm') invalidateModules(data?.affectedModules);
+    } catch {
+      setNotice('Kết nối bị gián đoạn. Hãy tải lại lịch sử để kiểm tra trạng thái xác nhận.');
+    } finally {
+      setActingId(undefined);
+    }
+  }
 
   async function send(request: ChatRequest, retry = false) {
     if (inFlight.current) return;
@@ -172,29 +380,44 @@ export default function ClassAssistant({ organizationId, organizationName, userI
         return;
       }
 
-      const { sentAt, historySaved, message, results, pending: remaining }: AssistantReply & { sentAt: string; historySaved: boolean } = data;
-      const turn = {
-        id: request.id, sentAt, message: request.message, fileName: request.file?.name || null,
-        reply: { message, results, pending: remaining },
+      const {
+        sentAt,
+        historySaved,
+        message,
+        results,
+        pending: remaining,
+        pendingActionIds,
+        pendingActions,
+        affectedModules,
+        entityRefs,
+      }: AssistantReply & { sentAt: string; historySaved: boolean } = data;
+      const turn: AssistantChatTurn = {
+        id: request.id,
+        sentAt,
+        message: request.message,
+        fileName: request.file?.name || null,
+        reply: {
+          message,
+          results: Array.isArray(results) ? results : [],
+          pending: Array.isArray(remaining) ? remaining : [],
+          pendingActionIds,
+          pendingActions,
+          affectedModules,
+          entityRefs,
+        },
       };
-      // A history fetch may have started before this write finished.
       await queryClient.cancelQueries({ queryKey: historyKey, exact: true });
       if (historySaved) {
         queryClient.setQueryData<AssistantChatTurn[]>(historyKey, previous => [
-          ...(previous || emptyHistory).filter(item => item.id !== turn.id), turn,
+          ...(previous || emptyHistory).filter(item => item.id !== turn.id),
+          turn,
         ].slice(-30));
       } else {
         setUnsavedTurns(previous => [...previous, turn].slice(-30));
         setNotice('Tin nhắn này chỉ hiển thị trong phiên hiện tại.');
       }
       setActive(undefined);
-
-      if (results.some(item => item.outcome === 'created' || item.outcome === 'updated')) {
-        const keys = ['students', 'student_kpi_stats', 'coaches', 'activeCoaches', 'attendanceData', 'todaySessions'];
-        void queryClient.invalidateQueries({ predicate: query => (
-          query.queryKey[0] === 'class_students_enrolled' && query.queryKey[2] === organizationId
-        ) || (keys.includes(String(query.queryKey[0])) && query.queryKey[1] === organizationId) });
-      }
+      invalidateModules(affectedModules);
     } catch {
       setActive({ request, error: 'Kết nối bị gián đoạn. Hãy thử lại để kiểm tra kết quả.', canRetry: true });
     } finally {
@@ -204,7 +427,7 @@ export default function ClassAssistant({ organizationId, organizationName, userI
   }
 
   async function clearHistory() {
-    if (inFlight.current || !window.confirm('Xóa lịch sử trò chuyện tại trung tâm này? Các hồ sơ đã lưu vẫn được giữ.')) return;
+    if (inFlight.current || !window.confirm('Xóa lịch sử trò chuyện tại trung tâm này? Các yêu cầu đang chờ xác nhận sẽ bị hủy, dữ liệu đã lưu vẫn giữ nguyên.')) return;
     inFlight.current = true;
     setClearing(true);
     try {
@@ -238,6 +461,10 @@ export default function ClassAssistant({ organizationId, organizationName, userI
     input.current?.focus();
   }
 
+  const welcomeMessage = isAdminOrOwner
+    ? 'Chào bạn! Mình có thể tra cứu và hỗ trợ quản lý cơ sở, lớp học, lịch dạy, học viên, HLV, điểm danh, học phí, sổ quỹ, lương và cài đặt. Các thao tác xóa, tài chính, lương và phân quyền sẽ hiện thẻ để bạn bấm Xác nhận.'
+    : 'Chào bạn! Mình có thể xem lịch dạy, check-in/out, điểm danh lớp bạn phụ trách và tra cứu thu nhập cá nhân.';
+
   return (
     <>
       <button ref={launcher} type="button" className={styles.launcher} aria-label="Mở trợ lý AI"
@@ -270,7 +497,7 @@ export default function ClassAssistant({ organizationId, organizationName, userI
 
         <div className={styles.conversation} ref={scrollArea} role="log" aria-label="Cuộc trò chuyện" aria-live="polite">
           {loadingHistory ? <p className={styles.historyNote} role="status">Đang tải cuộc trò chuyện…</p> : (
-            !turns.length && !active && <AssistantBubble message="Chào bạn! Nhắn thông tin học viên mới, cập nhật HLV hoặc đính kèm danh sách Excel để bắt đầu." />
+            !turns.length && !active && <AssistantBubble message={welcomeMessage} />
           )}
           {history.isError && !history.data && !active && !turns.length && (
             <p className={styles.historyNote}>Chưa tải được lịch sử. <button type="button" onClick={() => void history.refetch()}>Tải lại</button></p>
@@ -285,7 +512,13 @@ export default function ClassAssistant({ organizationId, organizationName, userI
               <div className={styles.turn} key={turn.id}>
                 {showTime && <time className={styles.time} dateTime={turn.sentAt}>{formatTimestamp(turn.sentAt, today)}</time>}
                 <UserBubble message={turn.message} fileName={turn.fileName} initial={initial} />
-                <AssistantBubble message={turn.reply.message} results={turn.reply.results} />
+                <AssistantBubble
+                  message={turn.reply.message}
+                  results={turn.reply.results}
+                  pendingActions={turn.reply.pendingActions}
+                  actingId={actingId}
+                  onDecide={(actionId, decision) => void decideAction(actionId, decision)}
+                />
               </div>
             );
           })}
@@ -311,30 +544,39 @@ export default function ClassAssistant({ organizationId, organizationName, userI
 
         <form className={styles.composer} onSubmit={submit}>
           <div className={styles.shortcuts}>
-            <button type="button" disabled={clearing} onClick={() => startDraft('Thêm học viên ')}><Icon name="person_add" />Thêm học viên</button>
-            <button type="button" disabled={clearing} onClick={() => startDraft('Cập nhật HLV ')}><Icon name="edit" />Cập nhật HLV</button>
+            {shortcuts.map(item => (
+              <button key={item.label} type="button" disabled={clearing} onClick={() => startDraft(item.draft)}>
+                <Icon name={item.icon} />{item.label}
+              </button>
+            ))}
           </div>
-          {file && <div className={styles.fileChip}>
-            <Icon name="table_view" /><span>{file.name}</span>
-            <button type="button" className={styles.iconButton} aria-label="Bỏ tệp đính kèm" onClick={() => setFile(null)}><Icon name="close" /></button>
-          </div>}
+          {canImportExcel && file && (
+            <div className={styles.fileChip}>
+              <Icon name="table_view" /><span>{file.name}</span>
+              <button type="button" className={styles.iconButton} aria-label="Bỏ tệp đính kèm" onClick={() => setFile(null)}><Icon name="close" /></button>
+            </div>
+          )}
           <div className={styles.inputRow}>
-            <input type="file" accept=".xlsx,.xls" ref={fileInput} hidden onChange={event => {
-              const selected = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              if (!selected) return;
-              if (!/\.xlsx?$/i.test(selected.name) || selected.size === 0 || selected.size > ASSISTANT_FILE_LIMIT) {
-                setNotice('Hãy chọn tệp Excel .xlsx hoặc .xls tối đa 4 MB.');
-                return;
-              }
-              setFile(selected);
-              setNotice('');
-            }} />
-            <button type="button" className={styles.iconButton} aria-label="Đính kèm Excel" title="Đính kèm Excel" disabled={busy || clearing}
-              onClick={() => fileInput.current?.click()}><Icon name="attach_file" /></button>
+            {canImportExcel && (
+              <>
+                <input type="file" accept=".xlsx,.xls" ref={fileInput} hidden onChange={event => {
+                  const selected = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!selected) return;
+                  if (!/\.xlsx?$/i.test(selected.name) || selected.size === 0 || selected.size > ASSISTANT_FILE_LIMIT) {
+                    setNotice('Hãy chọn tệp Excel .xlsx hoặc .xls tối đa 4 MB.');
+                    return;
+                  }
+                  setFile(selected);
+                  setNotice('');
+                }} />
+                <button type="button" className={styles.iconButton} aria-label="Đính kèm Excel" title="Đính kèm Excel" disabled={busy || clearing}
+                  onClick={() => fileInput.current?.click()}><Icon name="attach_file" /></button>
+              </>
+            )}
             <textarea ref={input} rows={1} maxLength={ASSISTANT_MESSAGE_LIMIT} aria-label="Tin nhắn cho trợ lý AI"
               value={draft} onChange={event => setDraft(event.target.value)}
-              placeholder={file ? 'Mô tả tệp nếu cần…' : 'Nhắn thông tin học viên hoặc HLV…'}
+              placeholder={file ? 'Mô tả tệp nếu cần…' : (isAdminOrOwner ? 'Nhắn việc bạn muốn quản lý hoặc tra cứu…' : 'Hỏi lịch dạy, check-in, điểm danh…')}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
@@ -345,8 +587,11 @@ export default function ClassAssistant({ organizationId, organizationName, userI
               <Icon name="send" />
             </button>
           </div>
-          <p className={styles.composerNote}>{file ? `Excel tối đa ${ASSISTANT_ROW_LIMIT} dòng. Yoogi lưu các hồ sơ đủ thông tin khi gửi.`
-            : 'Gemini đọc tin nhắn. Yoogi lưu hồ sơ khi đủ thông tin.'}</p>
+          <p className={styles.composerNote}>
+            {file
+              ? `Excel tối đa ${ASSISTANT_ROW_LIMIT} dòng. Yoogi lưu các hồ sơ đủ thông tin khi gửi.`
+              : 'Thao tác xóa, tài chính, lương và phân quyền luôn cần bạn bấm Xác nhận.'}
+          </p>
         </form>
       </dialog>
     </>

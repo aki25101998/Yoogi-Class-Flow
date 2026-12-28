@@ -3,12 +3,59 @@ import { asRecord, cleanOperation } from './operations';
 
 export const assistantModelConfigured = () => Boolean(process.env.GEMINI_API_KEY?.trim());
 
-export async function generateStructured(instruction: string, input: unknown, schema: object): Promise<unknown> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new Error('Chat cần được cấu hình GEMINI_API_KEY trên máy chủ. Bạn vẫn có thể gửi Excel với tên cột thông dụng.');
+export interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+  thoughtSignature?: string;
+  functionCall?: {
+    id?: string;
+    name: string;
+    args?: Record<string, unknown>;
+  };
+  functionResponse?: {
+    id?: string;
+    name: string;
+    response: Record<string, unknown>;
+  };
+  [key: string]: unknown;
+}
 
+export interface GeminiContent {
+  role: 'user' | 'model';
+  parts: GeminiPart[];
+}
+
+export interface GeminiFunctionDeclaration {
+  name: string;
+  description: string;
+  parameters: {
+    type: 'object';
+    properties: Record<string, Record<string, unknown>>;
+    required?: string[];
+  };
+}
+
+export interface GeminiToolTurnResult {
+  parts: GeminiPart[];
+  functionCalls: { id?: string; name: string; args: Record<string, unknown> }[];
+  text: string;
+  finishReason: string;
+}
+
+function getGeminiConfig() {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) {
+    throw new Error('Trợ lý AI cần được cấu hình GEMINI_API_KEY trên máy chủ.');
+  }
   const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
-  if (!/^[\w.-]+$/.test(model)) throw new Error('Tên mô hình Gemini trên máy chủ không hợp lệ.');
+  if (!/^[\w.-]+$/.test(model)) {
+    throw new Error('Tên mô hình Gemini trên máy chủ không hợp lệ.');
+  }
+  return { key, model };
+}
+
+export async function generateStructured(instruction: string, input: unknown, schema: object): Promise<unknown> {
+  const { key, model } = getGeminiConfig();
 
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
@@ -32,6 +79,96 @@ export async function generateStructured(instruction: string, input: unknown, sc
   } catch {
     throw new Error('Chưa đọc được nội dung Gemini trả về. Hãy gửi lại yêu cầu.');
   }
+}
+
+export async function generateWithTools(input: {
+  systemInstruction: string;
+  contents: GeminiContent[];
+  declarations: GeminiFunctionDeclaration[];
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<GeminiToolTurnResult> {
+  const { key, model } = getGeminiConfig();
+  const doFetch = input.fetchImpl ?? fetch;
+  const timeoutMs = Math.max(2_000, Math.min(input.timeoutMs ?? 18_000, 25_000));
+
+  const body: Record<string, unknown> = {
+    systemInstruction: { parts: [{ text: input.systemInstruction }] },
+    contents: input.contents,
+    generationConfig: {
+      temperature: 0,
+      maxOutputTokens: 8192,
+    },
+  };
+  if (input.declarations.length > 0) {
+    body.tools = [{ functionDeclarations: input.declarations }];
+  }
+
+  let response: Response;
+  try {
+    response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new Error('Chưa kết nối được với Gemini (mạng chậm hoặc hết thời gian chờ). Bạn hãy thử lại.');
+  }
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    console.error('Gemini API error:', response.status, errText.slice(0, 400));
+    if (response.status === 400 || response.status === 404) {
+      throw new Error('Cấu hình mô hình Gemini chưa tương thích với gọi công cụ. Hãy kiểm tra GEMINI_MODEL trên máy chủ.');
+    }
+    if (response.status === 429) {
+      throw new Error('Gemini đang tạm hết hạn mức. Bạn đợi một lát rồi thử lại nhé.');
+    }
+    throw new Error('Gemini chưa xử lý được yêu cầu. Bạn hãy thử lại.');
+  }
+
+  const payload = await response.json().catch(() => null) as {
+    candidates?: Array<{
+      finishReason?: string;
+      content?: { parts?: GeminiPart[] };
+    }>;
+  } | null;
+
+  const candidate = payload?.candidates?.[0];
+  if (!candidate) {
+    throw new Error('Gemini không trả về phản hồi. Hãy diễn đạt lại ngắn gọn hơn.');
+  }
+  const finishReason = candidate.finishReason || 'UNKNOWN';
+  // Keep raw parts verbatim so thoughtSignature and opaque metadata survive multi-turn tool calls.
+  const parts = Array.isArray(candidate.content?.parts) ? candidate.content.parts : [];
+  const functionCalls = parts
+    .filter(part => part.functionCall && typeof part.functionCall.name === 'string')
+    .map(part => ({
+      id: part.functionCall?.id,
+      name: part.functionCall!.name,
+      args: asRecord(part.functionCall?.args),
+    }));
+  const text = parts
+    .filter(part => !part.thought && typeof part.text === 'string')
+    .map(part => part.text ?? '')
+    .join('')
+    .trim();
+
+  if (finishReason !== 'STOP' && functionCalls.length === 0) {
+    if (finishReason === 'MAX_TOKENS') {
+      throw new Error('Phản hồi quá dài nên bị cắt ngang. Hãy chia nhỏ yêu cầu hơn nhé.');
+    }
+    if (finishReason === 'SAFETY' || finishReason === 'RECITATION') {
+      throw new Error('Nội dung yêu cầu chưa thể xử lý tự động. Hãy diễn đạt lại rõ ràng hơn.');
+    }
+    if (!text) {
+      throw new Error('Trợ lý chưa đọc trọn vẹn yêu cầu. Bạn hãy thử gửi lại.');
+    }
+  }
+
+  return { parts, functionCalls, text, finishReason };
 }
 
 const fields = [...new Set([...studentFields, ...coachFields])];
@@ -67,21 +204,7 @@ Chỉ trích xuất hai thao tác người dùng đang thực sự yêu cầu: t
 Câu như “Có bé Nguyễn Gia An mới, sinh 15/09/2016, học lớp Taekwondo 1” là yêu cầu thêm học viên.
 fields chứa từng cặp key và value. Mỗi key chỉ xuất hiện một lần cho mỗi hồ sơ.
 Nếu người dùng chỉ hỏi hướng dẫn, đưa ví dụ, yêu cầu xem trước, hủy hoặc muốn thao tác khác, trả operations rỗng và message ngắn bằng tiếng Việt.
-Máy chủ sẽ kiểm tra và lưu. Không dùng message để báo đã lưu. Với yêu cầu thao tác, để message rỗng.
-
-student: name là họ tên đầy đủ như người dùng ghi, dob là ngày sinh, venue_name là tên cơ sở, class_name là tên lớp, belt_name là cấp đai.
-phone là số của học viên, parent_name / parent_phone là của phụ huynh, external_id là mã học viên. Có thể trích xuất email, address, gender, note.
-coach: lookup_name, lookup_email, lookup_code định danh HLV hiện tại. Chỉ điền các định danh được cung cấp.
-Chỉ cập nhật các trường người dùng trực tiếp yêu cầu: nickname (tên hiển thị tại cơ sở), phone, level, membership_number, dob, gender, address, note, cccd.
-Email HLV chỉ dùng để tìm hồ sơ. Nếu người dùng muốn đổi email đăng nhập, chức vụ, quyền hoặc tên tài khoản HLV, hãy trả lời rằng chat có thể cập nhật tên hiển thị và thông tin hồ sơ tại trung tâm.
-
-Giữ nguyên cách viết tên riêng, lớp, cơ sở và các số nhận dạng. Không tự suy đoán ngày sinh, số điện thoại hay bất kỳ dữ liệu còn thiếu nào.
-Trả ngày sinh theo ngày/tháng/năm hoặc YYYY-MM-DD khi có đủ ngày, tháng, năm. Bỏ qua trường chưa được cung cấp, không dùng chuỗi trống để xóa dữ liệu.
-pending chứa duy nhất các thao tác chưa lưu. Nếu tin nhắn mới rõ ràng bổ sung cho một mục pending, đặt pendingIndex bằng chỉ mục từ 0 của mục đó.
-Chỉ trả thông tin mới hoặc được sửa trong tin nhắn hiện tại khi bổ sung. Máy chủ sẽ ghép với thông tin cũ.
-Chỉ trả các mục được đề cập trong tin nhắn hiện tại.
-Nếu có nhiều mục pending và không rõ tin nhắn đang nói về ai, hỏi lại và trả operations rỗng.
-Nếu tin nhắn là yêu cầu nhập hơn 15 hồ sơ, hướng dẫn gửi Excel và trả operations rỗng.`;
+Máy chủ sẽ kiểm tra và lưu. Không dùng message để báo đã lưu. Với yêu cầu thao tác, để message rỗng.`;
 
 export async function interpretChat(message: string, pending: AssistantOperation[]) {
   const raw = asRecord(await generateStructured(chatInstruction, { message, pending }, chatSchema));

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint app hooks services utils types proxy.ts",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test database/tests/*.test.mjs tests/attendance/*.test.mjs",
+    "test": "node --test database/tests/*.test.mjs tests/attendance/*.test.mjs tests/assistant/*.test.mjs",
     "test:smoke": "node tests/attendance/web-smoke.mjs"
   },
   "dependencies": {

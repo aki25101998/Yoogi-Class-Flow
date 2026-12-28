@@ -201,10 +201,83 @@
 .results li + li, .results[open] ul { border-top: 1px solid var(--chat-line); }
 .results li strong, .results li p, .results li small { overflow-wrap: anywhere; }
 .results li span { color: var(--chat-accent); font-size: .69rem; white-space: nowrap; align-self: start; }
-.results span[data-outcome='needs_input'] { color: var(--warning-text); }
+.results span[data-outcome='needs_input'], .results span[data-outcome='queued'] { color: var(--warning-text); }
+.results span[data-outcome='deleted'] { color: var(--danger-text); }
 .results span[data-outcome='skipped'] { color: var(--chat-muted); }
 .results li small, .results li p { grid-column: 1 / -1; margin: 0; color: var(--chat-muted); line-height: 1.4; }
 .results li small { font-size: .7rem; }
+
+.confirmCard {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--chat-line);
+  border-radius: 14px;
+  background: var(--chat-paper);
+  font-size: .8rem;
+  box-shadow: 0 2px 6px rgb(15 23 42 / 5%);
+}
+.confirmCard[data-risk='delete'] { border-color: var(--danger); }
+.confirmHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.riskBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--chat-tint);
+  color: var(--chat-accent);
+  font-size: .68rem;
+  font-weight: 700;
+}
+.riskBadge span { font-size: 14px; }
+.riskBadge[data-risk='delete'] { background: var(--danger-bg); color: var(--danger-text); }
+.riskBadge[data-risk='finance'], .riskBadge[data-risk='payroll'] { background: var(--warning-bg); color: var(--warning-text); }
+.confirmStatus { font-size: .7rem; font-weight: 600; color: var(--chat-muted); }
+.confirmStatus[data-status='confirmed'] { color: var(--success-text, var(--chat-accent)); }
+.confirmStatus[data-status='failed'], .confirmStatus[data-status='expired'] { color: var(--danger-text); }
+.confirmTitle { font-size: .84rem; line-height: 1.35; overflow-wrap: anywhere; }
+.confirmSummary { margin: 0; color: var(--chat-muted); line-height: 1.45; overflow-wrap: anywhere; }
+.confirmFields {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--chat-soft);
+}
+.confirmFields > div {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  gap: 6px;
+}
+.confirmFields dt { color: var(--chat-muted); font-size: .74rem; }
+.confirmFields dd { margin: 0; font-weight: 600; font-size: .75rem; overflow-wrap: anywhere; text-align: right; }
+.beforeValue { color: var(--chat-muted); font-weight: 400; }
+.confirmWarning { margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--warning-bg); color: var(--warning-text); font-size: .73rem; line-height: 1.4; }
+.confirmResult { margin: 0; color: var(--chat-accent); font-size: .75rem; font-weight: 600; }
+.confirmError { margin: 0; color: var(--danger-text); font-size: .75rem; }
+.confirmFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid var(--chat-line); }
+.confirmFooter small { color: var(--chat-muted); font-size: .68rem; }
+.confirmButtons { display: flex; gap: 6px; margin-left: auto; }
+.cancelBtn, .primaryBtn, .dangerBtn {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: .76rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.cancelBtn { border: 1px solid var(--chat-line); background: var(--chat-paper); color: var(--chat-text); }
+.primaryBtn { border: 0; background: var(--primary); color: #fff; }
+.dangerBtn { border: 0; background: var(--danger); color: #fff; }
+.cancelBtn:disabled, .primaryBtn:disabled, .dangerBtn:disabled { opacity: .5; cursor: default; }
 
 .typing { display: flex; gap: 5px; padding: 13px 14px; }
 .typing span { height: 6px; width: 6px; border-radius: 50%; background: var(--chat-muted); animation: typing 1s ease-in-out infinite; }
@@ -228,7 +301,7 @@
   border-top: 1px solid var(--chat-line);
   background: var(--chat-paper);
 }
-.shortcuts { display: flex; gap: 7px; }
+.shortcuts { display: flex; flex-wrap: wrap; gap: 7px; }
 .shortcuts button {
   display: flex;
   align-items: center;

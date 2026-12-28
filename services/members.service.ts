@@ -199,14 +199,31 @@ export async function removeMember(memberId: string): Promise<{ success: boolean
 
   const supabase = await createClient();
 
+  const { data: targetMember, error: fetchError } = await supabase
+    .from('organization_members')
+    .select('role')
+    .eq('id', memberId)
+    .eq('organization_id', context.organization.id)
+    .single();
+
+  if (fetchError || !targetMember) {
+    return { success: false, error: 'Không tìm thấy thành viên.' };
+  }
+  if (targetMember.role === 'owner') {
+    return { success: false, error: 'Không thể xóa Chủ trung tâm khỏi tổ chức.' };
+  }
+
   const { error } = await supabase.from('organization_members')
     .update({ status: 'removed' })
     .eq('id', memberId)
     .eq('organization_id', context.organization.id);
 
   if (error) return { success: false, error: error.message };
-  
-  await supabase.from('coaches').update({ status: 'inactive' }).eq('organization_member_id', memberId);
+
+  await supabase.from('coaches')
+    .update({ status: 'inactive' })
+    .eq('organization_member_id', memberId)
+    .eq('organization_id', context.organization.id);
 
   return { success: true };
 }
@@ -219,10 +236,31 @@ export async function suspendMember(memberId: string): Promise<{ success: boolea
   if (context.membership.id === memberId) return { success: false, error: 'Không thể tự đình chỉ bản thân.' };
 
   const supabase = await createClient();
-  const { error } = await supabase.from('organization_members').update({ status: 'suspended' }).eq('id', memberId).eq('organization_id', context.organization.id);
-  
+
+  const { data: targetMember, error: fetchError } = await supabase
+    .from('organization_members')
+    .select('role')
+    .eq('id', memberId)
+    .eq('organization_id', context.organization.id)
+    .single();
+
+  if (fetchError || !targetMember) {
+    return { success: false, error: 'Không tìm thấy thành viên.' };
+  }
+  if (targetMember.role === 'owner') {
+    return { success: false, error: 'Không thể đình chỉ Chủ trung tâm.' };
+  }
+
+  const { error } = await supabase.from('organization_members')
+    .update({ status: 'suspended' })
+    .eq('id', memberId)
+    .eq('organization_id', context.organization.id);
+
   if (error) return { success: false, error: error.message };
-  await supabase.from('coaches').update({ status: 'inactive' }).eq('organization_member_id', memberId);
+  await supabase.from('coaches')
+    .update({ status: 'inactive' })
+    .eq('organization_member_id', memberId)
+    .eq('organization_id', context.organization.id);
   return { success: true };
 }
 
@@ -232,10 +270,16 @@ export async function reactivateMember(memberId: string): Promise<{ success: boo
   if (context.membership?.role !== 'admin' && context.membership?.role !== 'owner') return { success: false, error: 'Permission denied' };
 
   const supabase = await createClient();
-  const { error } = await supabase.from('organization_members').update({ status: 'active' }).eq('id', memberId).eq('organization_id', context.organization.id);
-  
+  const { error } = await supabase.from('organization_members')
+    .update({ status: 'active' })
+    .eq('id', memberId)
+    .eq('organization_id', context.organization.id);
+
   if (error) return { success: false, error: error.message };
-  await supabase.from('coaches').update({ status: 'active' }).eq('organization_member_id', memberId);
+  await supabase.from('coaches')
+    .update({ status: 'active' })
+    .eq('organization_member_id', memberId)
+    .eq('organization_id', context.organization.id);
   return { success: true };
 }
 
@@ -308,10 +352,7 @@ export async function changeRole(
   }
   
   if (updateError) return { success: false, error: updateError.message };
-  
-  const coachRole = newRole === 'admin' ? 'admin' : 'coach';
-  await supabase.from('coaches').update({ role: coachRole, permissions }).eq('organization_member_id', memberId);
-  
+
   return { success: true };
 }
 
@@ -363,24 +404,20 @@ export async function updateCoachFullProfile(
   // @ts-ignore
   const currentRole = coach.organization_members?.role;
 
-  // 2. Update coaches table
+  // 2. Update coaches table (role & permissions live solely on organization_members)
   const coachUpdate: any = {};
   if (data.nickname !== undefined) coachUpdate.nickname = data.nickname;
   if (data.phone !== undefined) coachUpdate.phone = data.phone;
   if (data.cccd !== undefined) coachUpdate.cccd = data.cccd;
   if (data.status !== undefined) coachUpdate.status = data.status;
   if (data.photo_url !== undefined) coachUpdate.photo_url = data.photo_url;
-  
-  // If role is updated, sync coaches.role as well
-  if (data.role) {
-    coachUpdate.role = data.role === 'admin' || data.role === 'owner' ? 'admin' : 'coach';
-  }
 
   if (Object.keys(coachUpdate).length > 0) {
     const { error: updateCoachError } = await supabase
       .from('coaches')
       .update(coachUpdate)
-      .eq('id', coachId);
+      .eq('id', coachId)
+      .eq('organization_id', context.organization.id);
     if (updateCoachError) return { success: false, error: updateCoachError.message };
   }
 
@@ -392,7 +429,8 @@ export async function updateCoachFullProfile(
     const { error: updateMemberError } = await supabase
       .from('organization_members')
       .update(memberUpdate)
-      .eq('id', memberId);
+      .eq('id', memberId)
+      .eq('organization_id', context.organization.id);
     if (updateMemberError) return { success: false, error: updateMemberError.message };
   }
 
