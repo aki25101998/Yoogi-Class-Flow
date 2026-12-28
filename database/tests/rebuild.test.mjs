@@ -221,6 +221,84 @@ test('the migration manifest rebuilds and records each coach independently', asy
     assert.deepEqual((await db.query('SELECT status, rescheduled_from_id FROM public.class_sessions WHERE id = $1', [movedId])).rows[0],
       { status: 'scheduled', rescheduled_from_id: extraId });
     assert.deepEqual((await db.query('SELECT status FROM public.class_sessions WHERE id = $1', [extraId])).rows[0], { status: 'cancelled' });
+
+    // Verify reset_organization_data wipes all operational data atomically (including salary_rule_tiers
+    // with the production audit trigger attached, coach payroll rows, and version_history.created_by),
+    // preserves the owner and other organizations, and rejects non-admin callers.
+    assert.equal(
+      (await db.query(`SELECT to_regprocedure('public.reset_organization_data_before_coach_payroll(uuid)') AS fn`)).rows[0].fn,
+      null,
+    );
+    await db.exec(`
+      DROP TRIGGER IF EXISTS audit_trigger ON public.salary_rule_tiers;
+      CREATE TRIGGER audit_trigger AFTER INSERT OR UPDATE OR DELETE ON public.salary_rule_tiers
+      FOR EACH ROW EXECUTE FUNCTION public.capture_version_history();
+    `);
+    const otherOrg = (await db.query(`INSERT INTO public.organizations (name, owner_id) VALUES ('Other studio', $1) RETURNING id`, [owner.id])).rows[0].id;
+    await db.query(`INSERT INTO public.venues (organization_id, name) VALUES ($1, 'Other venue')`, [otherOrg]);
+    const ruleId = (await db.query(`
+      INSERT INTO public.salary_rules (organization_id, name, calculation_type, scope_type, amount)
+      VALUES ($1, 'Tiered rule', 'TIERED_STUDENT_COUNT', 'ORGANIZATION', 100000) RETURNING id
+    `, [org])).rows[0].id;
+    await db.query(`SELECT set_config('app.disable_audit', 'true', false)`);
+    await db.query(`INSERT INTO public.salary_rule_tiers (rule_id, min_students, max_students, amount) VALUES ($1, 1, 10, 150000)`, [ruleId]);
+    await db.query(`SELECT set_config('app.disable_audit', '', false)`);
+
+    // Add owner coach row so we verify owner coach preservation alongside non-owner deletion.
+    const ownerMemberId = (await db.query(`SELECT id FROM public.organization_members WHERE organization_id = $1 AND user_id = $2`, [org, owner.id])).rows[0].id;
+    const ownerCoachId = (await db.query(`INSERT INTO public.coaches (organization_id, organization_member_id) VALUES ($1, $2) RETURNING id`, [org, ownerMemberId])).rows[0].id;
+
+    // Non-admin coach must be rejected.
+    await db.exec('SET ROLE authenticated');
+    await setActor(coaches[0]);
+    const denied = (await db.query('SELECT public.reset_organization_data($1) AS result', [org])).rows[0].result;
+    assert.equal(denied.success, false);
+
+    // Owner reset rolls back coach_payroll_lines/disbursements atomically on failure.
+    await db.exec('RESET ROLE');
+    await db.exec(`
+      CREATE FUNCTION public.fail_reset_test() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'simulated failure'; END; $$;
+      CREATE TRIGGER fail_reset_test BEFORE DELETE ON public.salary_rules
+      FOR EACH ROW EXECUTE FUNCTION public.fail_reset_test();
+    `);
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    const rolledBack = (await db.query('SELECT public.reset_organization_data($1) AS result', [org])).rows[0].result;
+    assert.equal(rolledBack.success, false);
+    await db.exec('RESET ROLE');
+    assert.equal((await db.query('SELECT count(*)::int AS c FROM public.coach_payroll_lines WHERE organization_id = $1', [org])).rows[0].c, 3);
+    assert.equal((await db.query('SELECT count(*)::int AS c FROM public.coach_payroll_disbursements WHERE organization_id = $1', [org])).rows[0].c, 2);
+    await db.exec('DROP TRIGGER fail_reset_test ON public.salary_rules; DROP FUNCTION public.fail_reset_test();');
+
+    // Successful owner reset clears all operational rows and records version_history.created_by = owner profile id.
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    const resetResult = (await db.query('SELECT public.reset_organization_data($1) AS result', [org])).rows[0].result;
+    assert.equal(resetResult.success, true, resetResult.error);
+
+    await db.exec('RESET ROLE');
+    for (const table of [
+      'coach_payroll_disbursements', 'coach_payroll_lines', 'coach_attendance_events',
+      'student_session_attendance', 'session_coaches', 'attendance', 'student_attendance',
+      'class_sessions', 'schedule_coaches', 'schedules', 'tuition', 'payroll_payment_sessions',
+      'payroll_payments', 'finance_transactions', 'salary_adjustments', 'payroll_periods',
+      'salary_profiles', 'salary_rules', 'salary_audit_logs', 'teacher_salaries',
+      'class_students', 'students', 'class_coaches', 'venue_classes', 'venues',
+      'organization_belts', 'organization_invitations',
+    ]) {
+      const count = (await db.query(`SELECT count(*)::int AS c FROM public.${table} WHERE organization_id = $1`, [org])).rows[0].c;
+      assert.equal(count, 0, `Expected ${table} to be empty after reset`);
+    }
+    assert.equal((await db.query('SELECT count(*)::int AS c FROM public.salary_rule_tiers WHERE rule_id = $1', [ruleId])).rows[0].c, 0);
+    assert.deepEqual((await db.query('SELECT id FROM public.coaches WHERE organization_id = $1', [org])).rows, [{ id: ownerCoachId }]);
+    assert.deepEqual((await db.query('SELECT id FROM public.organization_members WHERE organization_id = $1', [org])).rows, [{ id: ownerMemberId }]);
+    assert.equal((await db.query('SELECT count(*)::int AS c FROM public.venues WHERE organization_id = $1', [otherOrg])).rows[0].c, 1);
+    const resetHistory = (await db.query(
+      `SELECT action_type, created_by FROM public.version_history WHERE organization_id = $1 AND action_type = 'RESTORE'`,
+      [org],
+    )).rows;
+    assert.deepEqual(resetHistory, [{ action_type: 'RESTORE', created_by: owner.id }]);
   } finally {
     await db.close();
   }

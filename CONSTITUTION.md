@@ -1,7 +1,7 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 1.9.8<br>
-> **Cập nhật lần cuối:** 2026-12-07<br>
+> **Phiên bản:** 1.9.9<br>
+> **Cập nhật lần cuối:** 2026-12-28<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
 ---
@@ -869,6 +869,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-11-06 | 1.9.6 | Mở khóa toàn diện Quản lý Danh mục Thu - Chi (/settings/finance-categories) & Khôi phục Template Mẫu mặc định: Gỡ bỏ hoàn toàn ổ khóa is_system; trao toàn quyền cho Admin/Owner Sửa (tên nhóm cha, icon biểu tượng, tên mục con, đổi nhóm cha), Xóa (nhóm cha kèm cảnh báo mục con, mục con) và Thêm mới; bảo toàn dữ liệu lịch sử và báo cáo P&L qua text snapshot; bổ sung Server Action updateCategoryAction, unlocked deleteCategoryAction và resetDefaultFinanceCategoriesAction; bổ sung nút và Modal Khôi phục Mẫu Mặc Định an toàn; chuẩn hóa bảng chọn 25 icon hệ thống và đồng bộ Bento KPI Tổng Hạng Mục Con |
 | 2026-11-06 | 1.9.7 | Chuẩn hóa và căn đều bố cục danh sách Thành viên & Lời mời (/settings/members): Khắc phục triệt để tình trạng các huy hiệu Vai trò (RoleBadge: HLV Trưởng, HLV Phụ, Quản trị viên) và Trạng thái (Hoạt động, Chờ chấp thuận) bị lệch cột, xô lệch và lộn xộn do flexbox space-between; tái cấu trúc sang CSS Grid 4 cột chuẩn (.listHeader, .memberCard, .invitationCard trong MembersClient.module.css): Cột 1 Thành viên (Avatar + Tên + Email), Cột 2 Vai trò (RoleBadge căn đều 170px), Cột 3 Trạng thái (Badge căn đều 140px), Cột 4 Thao tác (căn phải). Bổ sung thanh tiêu đề cột cho desktop/tablet và responsive grid thích ứng trên mobile |
 | 2026-12-07 | 1.9.8 | Trang Hôm nay theo vai trò, hướng dẫn tạo ca đầu tiên, điểm danh theo ngày và mã ca, quản lý tài khoản tại Đội ngũ, Quản trị dữ liệu riêng, tinh gọn menu và tải dữ liệu theo yêu cầu. |
+| 2026-12-28 | 1.9.9 | Sửa lỗi xóa toàn bộ dữ liệu tổ chức (`053_fix_reset_organization_data.sql`): thay hàm bọc cũ bằng hàm `reset_organization_data` nguyên tử duy nhất (xóa `salary_rule_tiers` theo `rule_id`, bỏ bảng cũ `teacher_salary_sessions`, ánh xạ `version_history.created_by` sang `profiles.id`, xử lý `venue_coaches` nếu tồn tại, tắt trigger audit trong khối giao dịch duy nhất và gỡ hàm cũ `reset_organization_data_before_coach_payroll`). |
 
 ---
 

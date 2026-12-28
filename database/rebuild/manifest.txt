@@ -52,3 +52,4 @@
 050_extra_class_occurrences.sql
 051_class_assistant.sql
 052_class_assistant_chat.sql
+053_fix_reset_organization_data.sql
