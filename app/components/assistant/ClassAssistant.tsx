@@ -174,6 +174,23 @@ function ConfirmationCard({
   );
 }
 
+function renderFormattedText(text: string) {
+  // Pure JSX inline formatting (no HTML injection): supports **bold**, *italic*, and `code`.
+  const tokens = text.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g);
+  return tokens.map((token, index) => {
+    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      return <strong key={index}>{token.slice(2, -2)}</strong>;
+    }
+    if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
+      return <em key={index}>{token.slice(1, -1)}</em>;
+    }
+    if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      return <code key={index}>{token.slice(1, -1)}</code>;
+    }
+    return token;
+  });
+}
+
 function AssistantBubble({
   message,
   results,
@@ -191,7 +208,7 @@ function AssistantBubble({
     <div className={styles.assistantRow} aria-label="Trợ lý AI">
       <YoogiAvatar />
       <div className={styles.assistantBody}>
-        <div className={styles.assistantBubble}><p>{message}</p></div>
+        <div className={styles.assistantBubble}><p>{renderFormattedText(message)}</p></div>
         {!!results?.length && <ResultsCard results={results} />}
         {!!pendingActions?.length && onDecide && pendingActions.map(action => (
           <ConfirmationCard key={action.id} action={action} busy={actingId === action.id} onDecide={onDecide} />

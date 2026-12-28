@@ -104,27 +104,49 @@ export async function generateWithTools(input: {
     body.tools = [{ functionDeclarations: input.declarations }];
   }
 
-  let response: Response;
-  try {
-    response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    throw new Error('Chưa kết nối được với Gemini (mạng chậm hoặc hết thời gian chờ). Bạn hãy thử lại.');
+  const startedAt = Date.now();
+  let response: Response | undefined;
+  let lastStatus = 0;
+  let lastErrText = '';
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const remainingMs = timeoutMs - (Date.now() - startedAt);
+    if (attempt > 0 && remainingMs < 4_500) break;
+    if (attempt > 0) {
+      await new Promise(resolve => setTimeout(resolve, 800));
+    }
+
+    try {
+      response = await doFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(Math.max(2_000, timeoutMs - (Date.now() - startedAt))),
+      });
+    } catch {
+      if (attempt === 0 && timeoutMs - (Date.now() - startedAt) >= 4_500) continue;
+      throw new Error('Chưa kết nối được với Gemini (mạng chậm hoặc hết thời gian chờ). Bạn hãy thử lại.');
+    }
+
+    if (response.ok) break;
+    lastStatus = response.status;
+    lastErrText = await response.text().catch(() => '');
+    console.error('Gemini API error:', response.status, `(attempt ${attempt + 1})`, lastErrText.slice(0, 400));
+
+    const transient = response.status === 500 || response.status === 502 || response.status === 503 || response.status === 504;
+    if (!transient) break;
   }
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    console.error('Gemini API error:', response.status, errText.slice(0, 400));
-    if (response.status === 400 || response.status === 404) {
+  if (!response || !response.ok) {
+    if (lastStatus === 400 || lastStatus === 404) {
       throw new Error('Cấu hình mô hình Gemini chưa tương thích với gọi công cụ. Hãy kiểm tra GEMINI_MODEL trên máy chủ.');
     }
-    if (response.status === 429) {
+    if (lastStatus === 429) {
       throw new Error('Gemini đang tạm hết hạn mức. Bạn đợi một lát rồi thử lại nhé.');
+    }
+    if (lastStatus === 503) {
+      throw new Error('Gemini đang quá tải tạm thời. Bạn đợi vài giây rồi bấm Thử lại nhé.');
     }
     throw new Error('Gemini chưa xử lý được yêu cầu. Bạn hãy thử lại.');
   }

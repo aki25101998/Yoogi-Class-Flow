@@ -37,6 +37,7 @@ const {
   isActiveCoach,
 } = await import('../../services/assistant/tool-registry.ts');
 const { runAssistantAgent, MAX_TOOL_ROUNDS } = await import('../../services/assistant/agent.ts');
+const { generateWithTools } = await import('../../services/assistant/gemini.ts');
 
 function makeCtx(overrides = {}) {
   return {
@@ -333,4 +334,32 @@ test('agent loop stops cleanly at MAX_TOOL_ROUNDS and returns partial result on 
   assert.equal(partial.sideEffectOccurred, true, 'queued confirm card counts as a side effect to avoid duplicate cards on retry');
   assert.equal(partial.pendingActions.length, 1);
   assert.match(partial.message, /gián đoạn/);
+});
+
+test('generateWithTools retries once on transient Gemini 503 overload', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  let attempts = 0;
+  try {
+    const result = await generateWithTools({
+      systemInstruction: 'test',
+      contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+      declarations: [],
+      timeoutMs: 12_000,
+      fetchImpl: async () => {
+        attempts++;
+        if (attempts === 1) {
+          return new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }), { status: 503 });
+        }
+        return new Response(JSON.stringify({
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Xong!' }] } }],
+        }), { status: 200 });
+      },
+    });
+    assert.equal(attempts, 2);
+    assert.equal(result.text, 'Xong!');
+  } finally {
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
 });
