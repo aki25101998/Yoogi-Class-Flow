@@ -1,6 +1,6 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 2.0.5<br>
+> **Phiên bản:** 2.0.6<br>
 > **Cập nhật lần cuối:** 2026-12-29<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
@@ -876,6 +876,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-12-29 | 2.0.3 | Tái thiết kế thẻ ca học trên "Vận hành hôm nay" (`/dashboard` — `Dashboard.module.css`) theo phân cấp thị giác tối giản: lược bỏ các pill màu sặc sỡ dư thừa (`NƠI DẠY`, `HLV` màu teal, chip emoji, nền đỏ đặc của `Hủy buổi`), đưa tên địa điểm lên làm tiêu điểm chính rõ nét (21px bold) kèm cột giờ dạng biên tập, 1 dòng phụ sạch (`Lớp · HLV`) và 1 status pill dịu mắt. |
 | 2026-12-29 | 2.0.4 | Bổ sung RPC `public.create_coach_profile` (`055_create_coach_profile_rpc.sql`) và công cụ AI `create_coach` cho phép Admin/Chủ sở hữu tạo nhanh hồ sơ HLV mới chỉ từ họ tên (chưa cần email đăng nhập, tự chuẩn hóa Title Case và chống trùng trong trung tâm); ẩn email giữ chỗ `@yoogi.invalid` trên `/coaches` và `list_coaches`. |
 | 2026-12-29 | 2.0.5 | Gỡ tab "Đội ngũ" (`/settings/members`) khỏi Cài đặt và hợp nhất tinh gọn toàn bộ quản lý thành viên, vai trò, tạm ngưng/xóa và lời mời (modal gọn kèm sao chép link) trực tiếp vào trang **Huấn luyện viên** (`/coaches`), bỏ khối 4-KPI thừa, dùng thanh filter pill kèm số lượng và menu `⋮` gọn trên từng dòng; giữ redirect từ `/settings/members` sang `/coaches` và ẩn email giữ chỗ `@yoogi.invalid` trong cả `CoachQuickProfileModal`. |
+| 2026-12-29 | 2.0.6 | Chuẩn hóa `LoadingSkeleton` (CSS Modules thuần, hỗ trợ `title` và 3 biến thể `list`/`grid`/`dashboard`), sửa 5 file `loading.tsx` dùng Phantom Tailwind cũ (`attendance`, `coaches`, `finance`, `payroll`, `students`) và bổ sung `loading.tsx` cho toàn bộ 18 route dashboard còn thiếu cùng `/invite/[invitationId]`. |
 
 ---
 

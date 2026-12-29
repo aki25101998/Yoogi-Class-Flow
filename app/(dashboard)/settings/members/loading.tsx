@@ -1,5 +1,5 @@
-import { SettingsLoading } from '../components/SettingsLoading';
+import { LoadingSkeleton } from '@/app/components/ui/LoadingSkeleton';
 
 export default function Loading() {
-  return <SettingsLoading title="Đội ngũ" label="Đang tải đội ngũ…" />;
+  return <LoadingSkeleton title="Huấn luyện viên" label="Đang chuyển tới trang Huấn luyện viên…" />;
 }
