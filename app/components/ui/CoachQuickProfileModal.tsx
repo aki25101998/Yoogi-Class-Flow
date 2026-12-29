@@ -12,10 +12,21 @@ import { updateCoachFullProfileAction, uploadAdminCoachAvatarAction } from '@/ap
 import { useQueryClient } from '@tanstack/react-query';
 import styles from './CoachQuickProfileModal.module.css';
 
+interface CoachAccountActions {
+  isSuspended: boolean;
+  canChangeRole: boolean;
+  canSuspendOrRemove: boolean;
+  disabled?: boolean;
+  onOpenChangeRole: () => void;
+  onToggleSuspend: () => void;
+  onRemove: () => void;
+}
+
 interface CoachQuickProfileModalProps {
   coachId: string | null;
   isOpen: boolean;
   onClose: () => void;
+  accountActions?: CoachAccountActions;
 }
 
 const roleLabels: Record<string, string> = {
@@ -31,7 +42,7 @@ const statusLabels: Record<string, string> = {
   inactive: 'Không hoạt động'
 };
 
-export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickProfileModalProps) {
+export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountActions }: CoachQuickProfileModalProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { context } = useDashboardContext();
@@ -424,6 +435,58 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
                 ))}
               </div>
             )}
+          </div>
+        )}
+        {/* 4. ACCOUNT MANAGEMENT (Admin/Owner viewing another member) */}
+        {!editMode && accountActions && (accountActions.canChangeRole || accountActions.canSuspendOrRemove) && (
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h4 className={styles.sectionTitle}>Quản lý tài khoản</h4>
+              <div className={styles.sectionDivider}></div>
+            </div>
+            <div className={styles.accountActionsRow}>
+              {accountActions.canChangeRole && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={accountActions.disabled || isPending}
+                  onClick={accountActions.onOpenChangeRole}
+                  leftIcon={<span className="material-icons-round" style={{ fontSize: 16 }}>admin_panel_settings</span>}
+                >
+                  Đổi vai trò
+                </Button>
+              )}
+              {accountActions.canSuspendOrRemove && (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={accountActions.disabled || isPending}
+                    onClick={accountActions.onToggleSuspend}
+                    leftIcon={
+                      <span className="material-icons-round" style={{ fontSize: 16 }}>
+                        {accountActions.isSuspended ? 'play_arrow' : 'pause_circle_outline'}
+                      </span>
+                    }
+                  >
+                    {accountActions.isSuspended ? 'Kích hoạt lại' : 'Tạm ngưng'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={styles.btnDangerOutline}
+                    disabled={accountActions.disabled || isPending}
+                    onClick={accountActions.onRemove}
+                    leftIcon={<span className="material-icons-round" style={{ fontSize: 16 }}>delete_outline</span>}
+                  >
+                    Xóa khỏi trung tâm
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>

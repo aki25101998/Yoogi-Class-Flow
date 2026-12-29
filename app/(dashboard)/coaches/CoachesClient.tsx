@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useQueryClient } from '@tanstack/react-query';
@@ -12,7 +12,6 @@ import {
   removeMemberAction,
   revokeInvitationAction,
   suspendMemberAction,
-  updateCoachNicknameAction,
 } from './actions';
 import { useCoaches } from '@/hooks/useCoaches';
 import { useDashboardContext } from '../DashboardProvider';
@@ -93,10 +92,6 @@ export default function CoachesClient({
   const [actionError, setActionError] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
-  // Action menu state
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
-
   // Invite modal state
   const [isInviteOpen, setIsInviteOpen] = useState(Boolean(openInvite && isAdminOrOwner));
   const [inviteEmail, setInviteEmail] = useState('');
@@ -107,13 +102,9 @@ export default function CoachesClient({
   const [inviteLink, setInviteLink] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
 
-  // Quick profile / Nickname / Excel modals
+  // Quick profile / Excel modals
   const [showImport, setShowImport] = useState(false);
   const [profileCoachId, setProfileCoachId] = useState<string>();
-  const [nicknameCoach, setNicknameCoach] = useState<{ id: string; name: string }>();
-  const [nickname, setNickname] = useState('');
-  const [nicknameError, setNicknameError] = useState('');
-  const [savingNickname, setSavingNickname] = useState(false);
 
   // Change role modal state
   const [selectedMember, setSelectedMember] = useState<{
@@ -134,25 +125,6 @@ export default function CoachesClient({
     [customRoles, resolvedRole],
   );
   const selectedCustomInviteRole = assignableRoles.find(item => `custom:${item.id}` === inviteRoleValue);
-
-  // Close row dropdown menu on outside click or Escape
-  useEffect(() => {
-    if (!openMenuId) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
-        setOpenMenuId(null);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMenuId(null);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openMenuId]);
 
   const refreshDirectory = () => {
     void queryClient.invalidateQueries({ queryKey: ['coaches', organizationId] });
@@ -257,26 +229,6 @@ export default function CoachesClient({
     }
   };
 
-  const handleSaveNickname = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!nicknameCoach || savingNickname) return;
-    setSavingNickname(true);
-    setNicknameError('');
-    try {
-      const res = await updateCoachNicknameAction(nicknameCoach.id, nickname);
-      if (!res.success) {
-        setNicknameError(res.error || 'Không lưu được tên gọi.');
-        return;
-      }
-      refreshDirectory();
-      setNicknameCoach(undefined);
-    } catch {
-      setNicknameError('Chưa xác nhận được thay đổi. Hãy thử lại.');
-    } finally {
-      setSavingNickname(false);
-    }
-  };
-
   const handleSaveRole = async (newRole: OrganizationRole, customTitle?: string) => {
     if (!selectedMember) return;
     setRoleLoading(true);
@@ -285,6 +237,7 @@ export default function CoachesClient({
       const res = await changeRoleAction(selectedMember.id, newRole, customTitle);
       if (res.success) {
         setSelectedMember(null);
+        void queryClient.invalidateQueries({ queryKey: ['coach_quick_profile'] });
         refreshDirectory();
       } else {
         setRoleError(res.error || 'Không đổi được vai trò.');
@@ -297,14 +250,17 @@ export default function CoachesClient({
   };
 
   const handleToggleSuspend = async (memberId: string, isSuspended: boolean) => {
-    setOpenMenuId(null);
     if (!isSuspended && !window.confirm('Tạm ngưng tài khoản này? Thành viên sẽ mất quyền truy cập trung tâm.')) return;
     setActionLoading(true);
     setActionError('');
     try {
       const res = await (isSuspended ? reactivateMemberAction(memberId) : suspendMemberAction(memberId));
-      if (res.success) refreshDirectory();
-      else setActionError(res.error || 'Không cập nhật được trạng thái tài khoản.');
+      if (res.success) {
+        setProfileCoachId(undefined);
+        refreshDirectory();
+      } else {
+        setActionError(res.error || 'Không cập nhật được trạng thái tài khoản.');
+      }
     } catch {
       setActionError('Chưa xác nhận được trạng thái tài khoản.');
     } finally {
@@ -313,14 +269,17 @@ export default function CoachesClient({
   };
 
   const handleRemoveMember = async (memberId: string, name: string) => {
-    setOpenMenuId(null);
     if (!window.confirm(`Bạn có chắc muốn xóa "${name}" khỏi trung tâm?`)) return;
     setActionLoading(true);
     setActionError('');
     try {
       const res = await removeMemberAction(memberId);
-      if (res.success) refreshDirectory();
-      else setActionError(res.error || 'Không xóa được thành viên.');
+      if (res.success) {
+        setProfileCoachId(undefined);
+        refreshDirectory();
+      } else {
+        setActionError(res.error || 'Không xóa được thành viên.');
+      }
     } catch {
       setActionError('Chưa xác nhận được việc xóa thành viên.');
     } finally {
@@ -517,14 +476,9 @@ export default function CoachesClient({
             const noEmail = !member.email || member.email === '-' || isPlaceholderEmail(member.email);
             const customTitle = getCustomTitle(member.custom_role_title, member.permissions);
             const canManageThisMember = isAdminOrOwner && !isSelf && !(resolvedRole === 'admin' && isOwner);
-            const hasMoreMenu = Boolean(canManageThisMember || (isAdminOrOwner && member.coachId));
-            const isMenuOpen = openMenuId === member.id;
 
             return (
-              <div
-                key={member.id}
-                className={`${localStyles.row} ${isMenuOpen ? localStyles.rowMenuOpen : ''}`}
-              >
+              <div key={member.id} className={localStyles.row}>
                 {/* 1. Identity */}
                 <div className={localStyles.colPerson}>
                   <div className={`${localStyles.avatar} ${isOwner ? localStyles.avatarOwner : ''}`}>
@@ -567,11 +521,8 @@ export default function CoachesClient({
                 </div>
 
                 {/* 5. Actions */}
-                <div
-                  className={localStyles.colActions}
-                  ref={isMenuOpen ? menuContainerRef : undefined}
-                >
-                  {isAdminOrOwner && member.coachId && (
+                <div className={localStyles.colActions}>
+                  {isAdminOrOwner && member.coachId ? (
                     <button
                       type="button"
                       className={localStyles.profileBtn}
@@ -580,96 +531,26 @@ export default function CoachesClient({
                     >
                       Hồ sơ
                     </button>
-                  )}
-
-                  {isSelf && !member.coachId && (
+                  ) : canManageThisMember ? (
+                    <button
+                      type="button"
+                      className={localStyles.profileBtn}
+                      disabled={actionLoading}
+                      onClick={() => {
+                        setSelectedMember({
+                          id: member.id,
+                          role: member.role,
+                          customRoleTitle: customTitle,
+                          name: member.originalName || member.name,
+                        });
+                        setRoleError('');
+                      }}
+                    >
+                      Đổi vai trò
+                    </button>
+                  ) : isSelf ? (
                     <span className={localStyles.selfTag}>Tài khoản của bạn</span>
-                  )}
-
-                  {hasMoreMenu && (
-                    <>
-                      <button
-                        type="button"
-                        className={`${localStyles.moreBtn} ${isMenuOpen ? localStyles.moreBtnActive : ''}`}
-                        aria-label={`Tùy chọn cho ${member.name}`}
-                        aria-haspopup="menu"
-                        aria-expanded={isMenuOpen}
-                        disabled={actionLoading}
-                        onClick={() => setOpenMenuId(isMenuOpen ? null : member.id)}
-                      >
-                        <span className="material-icons-round" style={{ fontSize: 18 }}>more_horiz</span>
-                      </button>
-
-                      {isMenuOpen && (
-                        <div className={localStyles.menuDropdown} role="menu">
-                          {isAdminOrOwner && member.coachId && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className={localStyles.menuItem}
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                if (!member.coachId) return;
-                                setNicknameCoach({ id: member.coachId, name: member.originalName });
-                                setNickname(member.nickname);
-                                setNicknameError('');
-                              }}
-                            >
-                              <span className={`material-icons-round ${localStyles.menuItemIcon}`}>badge</span>
-                              <span>Đổi tên gọi</span>
-                            </button>
-                          )}
-
-                          {canManageThisMember && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className={localStyles.menuItem}
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setSelectedMember({
-                                  id: member.id,
-                                  role: member.role,
-                                  customRoleTitle: customTitle,
-                                  name: member.originalName || member.name,
-                                });
-                                setRoleError('');
-                              }}
-                            >
-                              <span className={`material-icons-round ${localStyles.menuItemIcon}`}>admin_panel_settings</span>
-                              <span>Đổi vai trò</span>
-                            </button>
-                          )}
-
-                          {canManageThisMember && !isOwner && (
-                            <>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className={localStyles.menuItem}
-                                onClick={() => handleToggleSuspend(member.id, isSuspended)}
-                              >
-                                <span className={`material-icons-round ${localStyles.menuItemIcon}`}>
-                                  {isSuspended ? 'play_arrow' : 'pause_circle_outline'}
-                                </span>
-                                <span>{isSuspended ? 'Kích hoạt lại' : 'Tạm ngưng'}</span>
-                              </button>
-                              <div className={localStyles.menuDivider} />
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className={`${localStyles.menuItem} ${localStyles.menuItemDanger}`}
-                                onClick={() => handleRemoveMember(member.id, member.name)}
-                              >
-                                <span className={`material-icons-round ${localStyles.menuItemIcon}`}>delete_outline</span>
-                                <span>Xóa khỏi trung tâm</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
+                  ) : null}
                 </div>
               </div>
             );
@@ -842,35 +723,6 @@ export default function CoachesClient({
         />
       )}
 
-      {/* Nickname Modal */}
-      {nicknameCoach && (
-        <Modal isOpen maxWidth="420px" onClose={() => { if (!savingNickname) setNicknameCoach(undefined); }}>
-          <ModalHeader
-            title={`Đổi tên gọi · ${nicknameCoach.name}`}
-            onClose={savingNickname ? undefined : () => setNicknameCoach(undefined)}
-          />
-          <ModalBody>
-            {nicknameError && <p role="alert" className={localStyles.errorAlert}>{nicknameError}</p>}
-            <form id="coach-nickname" onSubmit={handleSaveNickname}>
-              <Input
-                label="Tên gợi nhớ"
-                value={nickname}
-                onChange={event => setNickname(event.target.value)}
-                placeholder="Để trống nếu muốn dùng tên gốc"
-              />
-            </form>
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="secondary" disabled={savingNickname} onClick={() => setNicknameCoach(undefined)}>
-              Hủy
-            </Button>
-            <Button type="submit" form="coach-nickname" isLoading={savingNickname}>
-              Lưu thay đổi
-            </Button>
-          </ModalFooter>
-        </Modal>
-      )}
-
       {/* Change Role Modal */}
       {selectedMember && (
         <ChangeRoleModal
@@ -892,14 +744,40 @@ export default function CoachesClient({
         />
       )}
 
-      {/* Quick Profile Modal */}
-      {profileCoachId && (
-        <CoachQuickProfileModal
-          coachId={profileCoachId}
-          isOpen
-          onClose={() => setProfileCoachId(undefined)}
-        />
-      )}
+      {/* Quick Profile Modal (now also hosts account role/suspend/remove actions) */}
+      {profileCoachId && (() => {
+        const profileMember = members.find(m => m.coachId === profileCoachId);
+        const isSelf = profileMember ? profileMember.id === resolvedUserId : false;
+        const isOwner = profileMember?.role === 'owner';
+        const isSuspended = profileMember?.status === 'suspended';
+        const canManage = Boolean(profileMember && isAdminOrOwner && !isSelf && !(resolvedRole === 'admin' && isOwner));
+        const customTitle = profileMember ? getCustomTitle(profileMember.custom_role_title, profileMember.permissions) : '';
+
+        return (
+          <CoachQuickProfileModal
+            coachId={profileCoachId}
+            isOpen
+            onClose={() => setProfileCoachId(undefined)}
+            accountActions={canManage && profileMember ? {
+              isSuspended,
+              canChangeRole: true,
+              canSuspendOrRemove: !isOwner,
+              disabled: actionLoading,
+              onOpenChangeRole: () => {
+                setSelectedMember({
+                  id: profileMember.id,
+                  role: profileMember.role,
+                  customRoleTitle: customTitle,
+                  name: profileMember.originalName || profileMember.name,
+                });
+                setRoleError('');
+              },
+              onToggleSuspend: () => { void handleToggleSuspend(profileMember.id, isSuspended); },
+              onRemove: () => { void handleRemoveMember(profileMember.id, profileMember.name); },
+            } : undefined}
+          />
+        );
+      })()}
     </div>
   );
 }

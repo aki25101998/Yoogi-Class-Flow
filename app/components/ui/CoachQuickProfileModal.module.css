@@ -292,3 +292,22 @@
   color: var(--text-muted);
   margin-top: 4px;
 }
+
+.accountActionsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.btnDangerOutline {
+  color: var(--danger-text) !important;
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent) !important;
+  background-color: color-mix(in srgb, var(--danger) 6%, transparent) !important;
+}
+
+.btnDangerOutline:not(:disabled):hover {
+  background-color: var(--danger-bg) !important;
+  border-color: var(--danger) !important;
+  color: var(--danger-text) !important;
+}
