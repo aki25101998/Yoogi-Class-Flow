@@ -1,4 +1,5 @@
 import {
+  formatTitleCase,
   isValidUuid,
   normalizeBirthDate,
   normalizeEmail,
@@ -41,7 +42,7 @@ export const studentTools: AssistantTool[] = [
     authorize: ctx => ctx.isAdminOrOwner,
     resolveRisk: () => ({ mode: 'auto' }),
     async execute(ctx, args) {
-      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      const name = typeof args.name === 'string' ? formatTitleCase(args.name) : '';
       const dob = typeof args.dob === 'string' ? normalizeBirthDate(args.dob) : null;
       if (!name || !dob || !isValidUuid(args.venue_id)) {
         return { ok: false, error: 'Cần họ tên, ngày sinh hợp lệ và cơ sở.' };
@@ -104,7 +105,7 @@ export const studentTools: AssistantTool[] = [
           venue_id: venue.id,
           current_belt_id: isValidUuid(args.current_belt_id) ? args.current_belt_id : null,
           phone,
-          parent_name: typeof args.parent_name === 'string' ? args.parent_name.trim() || null : null,
+          parent_name: typeof args.parent_name === 'string' && args.parent_name.trim() ? formatTitleCase(args.parent_name) : null,
           parent_phone: parentPhone,
           email,
           gender: normalizeGender(args.gender),
@@ -187,7 +188,7 @@ export const studentTools: AssistantTool[] = [
 
       const targetVenueId = isValidUuid(args.venue_id) ? args.venue_id : current.venue_id;
       const update: Record<string, unknown> = {};
-      if (typeof args.name === 'string' && args.name.trim()) update.name = args.name.trim();
+      if (typeof args.name === 'string' && args.name.trim()) update.name = formatTitleCase(args.name);
       if (typeof args.dob === 'string' && args.dob.trim()) {
         const dob = normalizeBirthDate(args.dob);
         if (!dob) return { ok: false, error: 'Ngày sinh không hợp lệ.' };
@@ -213,7 +214,7 @@ export const studentTools: AssistantTool[] = [
         if (!p) return { ok: false, error: 'SĐT phụ huynh không hợp lệ.' };
         update.parent_phone = p;
       }
-      if (typeof args.parent_name === 'string') update.parent_name = args.parent_name.trim() || null;
+      if (typeof args.parent_name === 'string') update.parent_name = args.parent_name.trim() ? formatTitleCase(args.parent_name) : null;
       if (typeof args.email === 'string' && args.email.trim()) {
         const e = normalizeEmail(args.email);
         if (!e) return { ok: false, error: 'Email không hợp lệ.' };

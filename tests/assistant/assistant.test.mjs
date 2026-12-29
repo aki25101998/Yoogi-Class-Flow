@@ -21,6 +21,7 @@ registerHooks({
 
 const {
   deterministicUuid,
+  formatTitleCase,
   isValidMonth,
   normalizeBirthDate,
   normalizeDateString,
@@ -59,6 +60,21 @@ function makeCtx(overrides = {}) {
     ...overrides,
   };
 }
+
+test('formatTitleCase capitalizes Vietnamese words while preserving acronyms and codes', () => {
+  assert.equal(formatTitleCase('ca sáng 4 tiết'), 'Ca Sáng 4 Tiết');
+  assert.equal(formatTitleCase('  ca   sáng  4 tiết '), 'Ca Sáng 4 Tiết');
+  assert.equal(formatTitleCase('nguyễn gia an'), 'Nguyễn Gia An');
+  assert.equal(formatTitleCase('đặng thị thu thảo'), 'Đặng Thị Thu Thảo');
+  assert.equal(formatTitleCase('NGUYỄN VĂN A'), 'Nguyễn Văn A');
+  assert.equal(formatTitleCase('AGK quận 6'), 'AGK Quận 6');
+  assert.equal(formatTitleCase('HLV minh'), 'HLV Minh');
+  assert.equal(formatTitleCase('LỚP TAEKWONDO Q6'), 'Lớp Taekwondo Q6');
+  assert.equal(formatTitleCase('đai vàng'), 'Đai Vàng');
+  assert.equal(formatTitleCase('AGK'), 'AGK');
+  assert.equal(formatTitleCase('bán võ phục (trẻ em)'), 'Bán Võ Phục (Trẻ Em)');
+  assert.equal(formatTitleCase('trợ giảng & CSKH'), 'Trợ Giảng & CSKH');
+});
 
 test('normalizers parse Vietnamese days, times, dates, places, phones, and bank bins', () => {
   assert.equal(normalizeVietnameseDayOfWeek('Thứ 3'), 2);

@@ -1,4 +1,4 @@
-import { isValidUuid, normalizeBirthDate, normalizePhone, normalizeText, safeErrorMessage } from '../helpers';
+import { formatTitleCase, isValidUuid, normalizeBirthDate, normalizePhone, normalizeText, safeErrorMessage } from '../helpers';
 import type { AssistantTool } from '../tool-registry';
 
 export const coachesBeltsTools: AssistantTool[] = [
@@ -28,7 +28,9 @@ export const coachesBeltsTools: AssistantTool[] = [
       if (!isValidUuid(args.coach_id)) return { ok: false, error: 'Thiếu mã HLV hợp lệ.' };
       const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
       for (const key of ['nickname', 'level', 'membership_number', 'gender', 'address', 'note', 'cccd'] as const) {
-        if (typeof args[key] === 'string' && args[key].trim()) update[key] = args[key].trim();
+        if (typeof args[key] === 'string' && args[key].trim()) {
+          update[key] = (key === 'nickname' || key === 'level') ? formatTitleCase(args[key]) : args[key].trim();
+        }
       }
       if (typeof args.phone === 'string' && args.phone.trim()) {
         const phone = normalizePhone(args.phone);
@@ -84,7 +86,7 @@ export const coachesBeltsTools: AssistantTool[] = [
       const names = [...new Map(
         (Array.isArray(args.names) ? args.names : [])
           .filter((n): n is string => typeof n === 'string' && Boolean(n.trim()))
-          .map(n => [normalizeText(n), n.trim()]),
+          .map(n => [normalizeText(n), formatTitleCase(n)]),
       ).values()];
       if (names.length === 0) return { ok: false, error: 'Cần ít nhất 1 tên cấp đai.' };
       const { data: existing } = await ctx.supabase.from('organization_belts').select('name').eq('organization_id', ctx.organizationId);
@@ -106,7 +108,7 @@ export const coachesBeltsTools: AssistantTool[] = [
       const names = [...new Map(
         (Array.isArray(args.names) ? args.names : [])
           .filter((n): n is string => typeof n === 'string' && Boolean(n.trim()))
-          .map(n => [normalizeText(n), n.trim()]),
+          .map(n => [normalizeText(n), formatTitleCase(n)]),
       ).values()];
       if (names.length === 0) return { ok: false, error: 'Cần ít nhất 1 tên cấp đai.' };
 
@@ -166,7 +168,7 @@ export const coachesBeltsTools: AssistantTool[] = [
         if (error) return { ok: false, error: safeErrorMessage(error, 'Không sắp xếp được cấp đai.') };
       }
       const update: Record<string, unknown> = {};
-      if (typeof args.name === 'string' && args.name.trim()) update.name = args.name.trim();
+      if (typeof args.name === 'string' && args.name.trim()) update.name = formatTitleCase(args.name);
       if (typeof args.is_active === 'boolean') update.is_active = args.is_active;
       if (Object.keys(update).length > 0) {
         const { error } = await ctx.supabase

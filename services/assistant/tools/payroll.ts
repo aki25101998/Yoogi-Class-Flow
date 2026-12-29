@@ -13,7 +13,7 @@ import {
   updateSalaryRuleAction,
 } from '@/app/(dashboard)/payroll/salary-rules/actions';
 import type { CreateSalaryRuleInput } from '@/types/salary';
-import { formatVnd, isValidMonth, isValidUuid, safeErrorMessage } from '../helpers';
+import { formatTitleCase, formatVnd, isValidMonth, isValidUuid, safeErrorMessage } from '../helpers';
 import { hasPerm, type AssistantTool } from '../tool-registry';
 
 export const payrollTools: AssistantTool[] = [
@@ -259,14 +259,15 @@ export const payrollTools: AssistantTool[] = [
     authorize: ctx => ctx.isAdminOrOwner,
     resolveRisk: () => ({ mode: 'confirm', category: 'payroll' }),
     async preview(_ctx, args) {
+      const name = formatTitleCase(String(args.name ?? ''));
       return {
         ok: true,
-        normalizedArgs: args,
+        normalizedArgs: { ...args, name },
         preview: {
-          title: `Tạo quy tắc lương "${String(args.name)}"`,
+          title: `Tạo quy tắc lương "${name}"`,
           summary: `${String(args.calculation_type)} — ${formatVnd(Number(args.amount))} (${String(args.scope_type)}).`,
           fields: [
-            { label: 'Tên quy tắc', value: String(args.name) },
+            { label: 'Tên quy tắc', value: name },
             { label: 'Cách tính', value: String(args.calculation_type) },
             { label: 'Phạm vi', value: String(args.scope_type) },
             { label: 'Mức tiền / %', value: args.calculation_type === 'PERCENT_REVENUE' ? `${args.percentage ?? 0}%` : formatVnd(Number(args.amount)) },
@@ -302,13 +303,17 @@ export const payrollTools: AssistantTool[] = [
     resolveRisk: () => ({ mode: 'confirm', category: 'payroll' }),
     async preview(_ctx, args) {
       if (!isValidUuid(args.rule_id)) return { ok: false, error: 'Thiếu rule_id.' };
+      const normalized = {
+        ...args,
+        ...(typeof args.name === 'string' && args.name.trim() ? { name: formatTitleCase(args.name) } : {}),
+      };
       return {
         ok: true,
-        normalizedArgs: args,
+        normalizedArgs: normalized,
         preview: {
           title: 'Cập nhật quy tắc lương',
           summary: `Cập nhật quy tắc ${args.rule_id}.`,
-          fields: Object.entries(args).filter(([k]) => k !== 'rule_id').map(([label, value]) => ({ label, value: String(value) })),
+          fields: Object.entries(normalized).filter(([k]) => k !== 'rule_id').map(([label, value]) => ({ label, value: String(value) })),
           confirmLabel: 'Lưu quy tắc',
         },
       };

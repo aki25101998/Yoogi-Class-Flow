@@ -1,4 +1,5 @@
 import { coachFields, studentFields, type AssistantField, type AssistantOperation } from '@/types/class-assistant';
+import { formatTitleCase } from './helpers';
 
 export function normalizeLabel(value: string) {
   return value.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd')
@@ -9,6 +10,8 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+const titleCaseFields = new Set<AssistantField>(['name', 'parent_name', 'nickname', 'level']);
+
 export function cleanOperation(value: unknown): AssistantOperation | null {
   const { kind, fields } = asRecord(value);
   if (kind !== 'student' && kind !== 'coach') return null;
@@ -17,7 +20,10 @@ export function cleanOperation(value: unknown): AssistantOperation | null {
   const cleaned: AssistantOperation['fields'] = {};
   for (const key of kind === 'student' ? studentFields : coachFields) {
     const text = input[key];
-    if (typeof text === 'string' && text.trim()) cleaned[key] = text.trim().slice(0, key === 'note' || key === 'address' ? 500 : 254);
+    if (typeof text === 'string' && text.trim()) {
+      const sliced = text.trim().slice(0, key === 'note' || key === 'address' ? 500 : 254);
+      cleaned[key] = titleCaseFields.has(key) ? formatTitleCase(sliced) : sliced;
+    }
   }
   return { kind, fields: cleaned };
 }

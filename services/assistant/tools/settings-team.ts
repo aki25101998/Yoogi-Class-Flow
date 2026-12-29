@@ -13,7 +13,7 @@ import {
   saveOrganizationRole,
 } from '@/services/roles.service';
 import type { OrganizationRole } from '@/types/organization';
-import { isValidUuid, normalizeEmail, safeErrorMessage, validateBankSettingsInput } from '../helpers';
+import { formatTitleCase, isValidUuid, normalizeEmail, safeErrorMessage, validateBankSettingsInput } from '../helpers';
 import type { AssistantTool } from '../tool-registry';
 
 export const settingsTeamTools: AssistantTool[] = [
@@ -40,16 +40,17 @@ export const settingsTeamTools: AssistantTool[] = [
         return { ok: false, error: 'Email hoặc vai trò không hợp lệ.' };
       }
       if (role === 'admin' && !ctx.isOwner) return { ok: false, error: 'Chỉ Chủ trung tâm mới được mời Quản trị viên.' };
+      const customTitle = typeof args.custom_role_title === 'string' && args.custom_role_title.trim() ? formatTitleCase(args.custom_role_title) : undefined;
       return {
         ok: true,
-        normalizedArgs: { ...args, email, role },
+        normalizedArgs: { ...args, email, role, ...(customTitle ? { custom_role_title: customTitle } : {}) },
         preview: {
           title: `Mời thành viên ${email}`,
           summary: `Tạo lời mời với vai trò ${role}.`,
           fields: [
             { label: 'Email', value: email },
             { label: 'Vai trò', value: role },
-            ...(typeof args.custom_role_title === 'string' && args.custom_role_title.trim() ? [{ label: 'Chức danh', value: args.custom_role_title.trim() }] : []),
+            ...(customTitle ? [{ label: 'Chức danh', value: customTitle }] : []),
           ],
           confirmLabel: 'Tạo lời mời',
         },
@@ -113,9 +114,10 @@ export const settingsTeamTools: AssistantTool[] = [
       if (!member) return { ok: false, error: 'Không tìm thấy thành viên.' };
       if (member.role === 'owner') return { ok: false, error: 'Không thể đổi vai trò Chủ trung tâm qua chat.' };
       const profile = member.profiles as unknown as { name?: string; email?: string } | null;
+      const customTitle = typeof args.custom_role_title === 'string' && args.custom_role_title.trim() ? formatTitleCase(args.custom_role_title) : undefined;
       return {
         ok: true,
-        normalizedArgs: args,
+        normalizedArgs: { ...args, ...(customTitle ? { custom_role_title: customTitle } : {}) },
         preview: {
           title: `Đổi vai trò — ${profile?.name || profile?.email || 'Thành viên'}`,
           summary: `Đổi vai trò từ ${member.role} → ${String(args.new_role)}.`,
@@ -214,14 +216,15 @@ export const settingsTeamTools: AssistantTool[] = [
     resolveRisk: () => ({ mode: 'confirm', category: 'permission' }),
     async preview(_ctx, args) {
       const perms = Array.isArray(args.permissions) ? args.permissions.filter((p): p is string => typeof p === 'string') : [];
+      const roleName = formatTitleCase(String(args.name ?? ''));
       return {
         ok: true,
-        normalizedArgs: { ...args, permissions: perms },
+        normalizedArgs: { ...args, name: roleName, permissions: perms },
         preview: {
-          title: `Lưu vai trò "${String(args.name)}"`,
+          title: `Lưu vai trò "${roleName}"`,
           summary: `Vai trò nền: ${String(args.base_role)} (${perms.length} quyền).`,
           fields: [
-            { label: 'Tên vai trò', value: String(args.name) },
+            { label: 'Tên vai trò', value: roleName },
             { label: 'Vai trò nền', value: String(args.base_role) },
             { label: 'Quyền', value: perms.join(', ') || 'Không có' },
           ],
@@ -282,7 +285,7 @@ export const settingsTeamTools: AssistantTool[] = [
     authorize: ctx => ctx.isAdminOrOwner,
     resolveRisk: () => ({ mode: 'auto' }),
     async execute(ctx, args) {
-      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      const name = typeof args.name === 'string' ? formatTitleCase(args.name) : '';
       if (!name || name.length > 120) return { ok: false, error: 'Tên trung tâm phải từ 1 đến 120 ký tự.' };
       const { error } = await ctx.supabase.from('organizations').update({ name, updated_at: new Date().toISOString() }).eq('id', ctx.organizationId);
       if (error) return { ok: false, error: safeErrorMessage(error, 'Không đổi được tên trung tâm.') };

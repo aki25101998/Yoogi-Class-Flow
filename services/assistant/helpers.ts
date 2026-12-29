@@ -18,6 +18,43 @@ export function normalizePlaceKey(value: string): string {
   return normalizeText(value).replace(/^(co so|chi nhanh|lop|dai)\s+/, '').trim();
 }
 
+function hasBasicVowel(word: string): boolean {
+  return /[aeiouy]/i.test(word.normalize('NFD').replace(/\p{Diacritic}/gu, ''));
+}
+
+export function formatTitleCase(value: string): string {
+  const cleaned = value.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  const wholeHasLower = /\p{Ll}/u.test(cleaned);
+  return cleaned
+    .split(' ')
+    .map(token => token.split(/([-/()])/).map(part => {
+      if (!part || /^[-/()]+$/.test(part)) return part;
+      const isAllUpper = /\p{Lu}/u.test(part) && !/\p{Ll}/u.test(part);
+      const lettersOnly = part.replace(/[^\p{L}]/gu, '');
+      // Keep acronyms/codes (AGK, HLV, Q6, TP.HCM, VIP) when mixed with lowercase text or clearly abbreviated.
+      if (
+        isAllUpper
+        && (
+          wholeHasLower
+          || !hasBasicVowel(lettersOnly)
+          || part.includes('.')
+          || /\d/.test(part)
+          || !cleaned.includes(' ')
+        )
+      ) {
+        return part;
+      }
+      const chars = Array.from(part);
+      const firstLetterIdx = chars.findIndex(ch => /\p{L}/u.test(ch));
+      if (firstLetterIdx === -1) return part;
+      const lower = chars.map(ch => ch.toLocaleLowerCase('vi-VN'));
+      lower[firstLetterIdx] = lower[firstLetterIdx].toLocaleUpperCase('vi-VN');
+      return lower.join('');
+    }).join(''))
+    .join(' ');
+}
+
 export function isValidUuid(value: unknown): value is string {
   return typeof value === 'string'
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

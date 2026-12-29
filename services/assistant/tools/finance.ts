@@ -1,4 +1,4 @@
-import { formatVnd, getTodayBusinessDate, isValidUuid, normalizeDateString, safeErrorMessage } from '../helpers';
+import { formatTitleCase, formatVnd, getTodayBusinessDate, isValidUuid, normalizeDateString, safeErrorMessage } from '../helpers';
 import type { AssistantTool } from '../tool-registry';
 
 export const financeTools: AssistantTool[] = [
@@ -182,7 +182,7 @@ export const financeTools: AssistantTool[] = [
     authorize: ctx => ctx.isAdminOrOwner,
     resolveRisk: () => ({ mode: 'confirm', category: 'finance' }),
     async preview(ctx, args) {
-      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      const name = typeof args.name === 'string' ? formatTitleCase(args.name) : '';
       const type = args.type === 'income' ? 'income' : args.type === 'expense' ? 'expense' : null;
       if (!name || !type) return { ok: false, error: 'Thiếu tên hoặc loại danh mục.' };
       let parentName = 'Nhóm cha mới';
@@ -268,18 +268,19 @@ export const financeTools: AssistantTool[] = [
           parentId = parent.id;
         }
       }
+      const nextName = formatTitleCase(args.name);
       return {
         ok: true,
         normalizedArgs: {
           category_id: cat.id,
-          name: args.name.trim(),
+          name: nextName,
           ...(typeof args.icon === 'string' && args.icon.trim() ? { icon: args.icon.trim() } : {}),
           parent_id: parentId,
         },
         preview: {
           title: `Sửa danh mục "${cat.name}"`,
-          summary: `Cập nhật "${cat.name}" → "${args.name.trim()}".`,
-          fields: [{ label: 'Tên', before: cat.name, value: args.name.trim() }],
+          summary: `Cập nhật "${cat.name}" → "${nextName}".`,
+          fields: [{ label: 'Tên', before: cat.name, value: nextName }],
           confirmLabel: 'Lưu thay đổi',
         },
       };

@@ -1,4 +1,4 @@
-import { formatVnd, isValidUuid, normalizePlaceKey, safeErrorMessage } from '../helpers';
+import { formatTitleCase, formatVnd, isValidUuid, normalizePlaceKey, safeErrorMessage } from '../helpers';
 import type { AssistantTool } from '../tool-registry';
 
 export const venuesClassesTools: AssistantTool[] = [
@@ -17,7 +17,7 @@ export const venuesClassesTools: AssistantTool[] = [
     authorize: ctx => ctx.isAdminOrOwner,
     resolveRisk: () => ({ mode: 'auto' }),
     async execute(ctx, args) {
-      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      const name = typeof args.name === 'string' ? formatTitleCase(args.name) : '';
       const address = typeof args.address === 'string' ? args.address.trim() : '';
       if (!name) return { ok: false, error: 'Tên cơ sở không được để trống.' };
 
@@ -73,7 +73,7 @@ export const venuesClassesTools: AssistantTool[] = [
     async execute(ctx, args) {
       if (!isValidUuid(args.venue_id)) return { ok: false, error: 'Thiếu mã cơ sở hợp lệ.' };
       const update: Record<string, unknown> = {};
-      if (typeof args.name === 'string' && args.name.trim()) update.name = args.name.trim();
+      if (typeof args.name === 'string' && args.name.trim()) update.name = formatTitleCase(args.name);
       if (typeof args.address === 'string') update.address = args.address.trim();
       if (args.status === 'active' || args.status === 'inactive') update.status = args.status;
       if (Object.keys(update).length === 0) return { ok: false, error: 'Chưa có thông tin nào cần cập nhật.' };
@@ -122,15 +122,16 @@ export const venuesClassesTools: AssistantTool[] = [
       const fee = Math.max(0, Math.round(Number(args.default_tuition_fee ?? 0)));
       const { data: venue } = await ctx.supabase.from('venues').select('id, name').eq('id', args.venue_id).eq('organization_id', ctx.organizationId).maybeSingle();
       if (!venue) return { ok: false, error: 'Cơ sở không tồn tại trong trung tâm.' };
+      const className = formatTitleCase(args.name);
       return {
         ok: true,
-        normalizedArgs: { venue_id: venue.id, name: args.name.trim(), default_tuition_fee: fee },
+        normalizedArgs: { venue_id: venue.id, name: className, default_tuition_fee: fee },
         preview: {
-          title: `Tạo lớp "${args.name.trim()}" kèm học phí mặc định`,
+          title: `Tạo lớp "${className}" kèm học phí mặc định`,
           summary: `Tạo lớp tại ${venue.name} với học phí mặc định ${formatVnd(fee)}.`,
           fields: [
             { label: 'Cơ sở', value: venue.name },
-            { label: 'Tên lớp', value: args.name.trim() },
+            { label: 'Tên lớp', value: className },
             { label: 'Học phí mặc định', value: formatVnd(fee) },
             { label: 'Trạng thái ban đầu', value: 'Tạm ngưng (gắn lịch trước khi kích hoạt)' },
           ],
@@ -140,7 +141,7 @@ export const venuesClassesTools: AssistantTool[] = [
     },
     async execute(ctx, args) {
       if (!isValidUuid(args.venue_id)) return { ok: false, error: 'Thiếu mã cơ sở hợp lệ.' };
-      const name = typeof args.name === 'string' ? args.name.trim() : '';
+      const name = typeof args.name === 'string' ? formatTitleCase(args.name) : '';
       if (!name) return { ok: false, error: 'Tên lớp không được để trống.' };
       const fee = Math.max(0, Math.round(Number(args.default_tuition_fee ?? 0)));
       const { data: venue } = await ctx.supabase.from('venues').select('id, name').eq('id', args.venue_id).eq('organization_id', ctx.organizationId).maybeSingle();
@@ -202,14 +203,15 @@ export const venuesClassesTools: AssistantTool[] = [
       if (!cls) return { ok: false, error: 'Không tìm thấy lớp học.' };
       const newFee = Math.max(0, Math.round(Number(args.default_tuition_fee ?? cls.default_tuition_fee ?? 0)));
       const oldFee = Number(cls.default_tuition_fee ?? 0);
+      const nextClassName = typeof args.name === 'string' && args.name.trim() ? formatTitleCase(args.name) : cls.name;
       return {
         ok: true,
-        normalizedArgs: { ...args, class_id: cls.id, default_tuition_fee: newFee },
+        normalizedArgs: { ...args, class_id: cls.id, ...(typeof args.name === 'string' && args.name.trim() ? { name: nextClassName } : {}), default_tuition_fee: newFee },
         preview: {
           title: `Cập nhật lớp "${cls.name}"`,
           summary: `Thay đổi học phí mặc định từ ${formatVnd(oldFee)} → ${formatVnd(newFee)}.`,
           fields: [
-            { label: 'Lớp học', value: typeof args.name === 'string' && args.name.trim() ? args.name.trim() : cls.name },
+            { label: 'Lớp học', value: nextClassName },
             { label: 'Học phí mặc định', before: formatVnd(oldFee), value: formatVnd(newFee) },
             ...(args.status ? [{ label: 'Trạng thái', before: cls.status, value: String(args.status) }] : []),
           ],
@@ -228,7 +230,7 @@ export const venuesClassesTools: AssistantTool[] = [
       if (!cls) return { ok: false, error: 'Không tìm thấy lớp học.' };
 
       const update: Record<string, unknown> = {};
-      if (typeof args.name === 'string' && args.name.trim()) update.name = args.name.trim();
+      if (typeof args.name === 'string' && args.name.trim()) update.name = formatTitleCase(args.name);
       if (isValidUuid(args.venue_id)) {
         const { data: v } = await ctx.supabase.from('venues').select('id').eq('id', args.venue_id).eq('organization_id', ctx.organizationId).maybeSingle();
         if (!v) return { ok: false, error: 'Cơ sở mới không thuộc trung tâm.' };
