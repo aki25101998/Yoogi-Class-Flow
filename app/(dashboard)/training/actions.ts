@@ -324,6 +324,48 @@ export async function updateClassAction(id: string, data: { name: string; venue_
   return { success: true };
 }
 
+export async function deleteClassAction(id: string) {
+  const context = await getCurrentOrganizationContext();
+  if (!context || !context.organization) return { success: false, error: 'Access Denied' };
+
+  if (context.membership?.role !== 'owner' && context.membership?.role !== 'admin') {
+    return { success: false, error: 'Chỉ Admin hoặc Chủ sở hữu mới có quyền xóa lớp học.' };
+  }
+
+  if (!id || id.trim().length === 0) {
+    return { success: false, error: 'Mã lớp học không hợp lệ.' };
+  }
+
+  const supabase = await createClient();
+  const orgId = context.organization.id;
+
+  const { data: deletedClass, error } = await supabase
+    .from('venue_classes')
+    .delete()
+    .eq('id', id)
+    .eq('organization_id', orgId)
+    .select('id, venue_id')
+    .maybeSingle();
+
+  if (error) return { success: false, error: error.message };
+
+  if (!deletedClass) {
+    return { success: false, error: 'Lớp không tồn tại hoặc không thuộc tổ chức hiện tại.' };
+  }
+
+  revalidatePath('/training');
+  if (deletedClass.venue_id) {
+    revalidatePath(`/training/${deletedClass.venue_id}`);
+  }
+  revalidatePath('/classes');
+  revalidatePath('/schedule');
+  revalidatePath('/dashboard');
+  revalidatePath('/attendance');
+  revalidatePath('/tuition');
+  revalidatePath('/students');
+  return { success: true };
+}
+
 // --- STUDENTS ---
 
 export async function addStudentAction(data: { name: string; phone?: string; parent_name?: string; parent_phone?: string; dob: string; current_belt_id?: string | null; venue_id: string; class_id?: string }) {

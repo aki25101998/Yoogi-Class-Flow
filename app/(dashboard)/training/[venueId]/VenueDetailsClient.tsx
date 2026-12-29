@@ -5,7 +5,7 @@ import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardContext } from '../../DashboardProvider';
 import { useTrainingVenueDetails, useTrainingFormLookups } from '@/hooks/useTrainingManagement';
-import { addClassAction, updateClassAction, addStudentAction, updateStudentAction } from '../actions';
+import { addClassAction, updateClassAction, deleteClassAction, addStudentAction, updateStudentAction } from '../actions';
 import ClassScheduleManager, { formatDayOfWeek } from '@/app/(dashboard)/classes/components/ClassScheduleManager';
 
 import { Button } from '@/app/components/ui/Button';
@@ -30,6 +30,9 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const [isClassModalOpen, setIsClassModalOpen] = useState(false);
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [classForm, setClassForm] = useState({ name: '', status: 'active', default_tuition_fee: 0 });
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // Student Modal State
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
@@ -43,15 +46,53 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
     setClassForm({ name: '', status: 'active', default_tuition_fee: 0 });
     setStudentForm({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
     setIsClassModalOpen(false);
+    setIsDeleteConfirmOpen(false);
     setIsStudentModalOpen(false);
     setEditingClassId(null);
     setEditingStudentId(null);
     setError('');
+    setDeleteError('');
   };
 
   const handleSuccess = () => {
     queryClient.invalidateQueries({ queryKey: ['training', organizationId] });
     queryClient.invalidateQueries({ queryKey: ['activeClasses', organizationId] });
+  };
+
+  const handleClassDeleted = () => {
+    const keys = [
+      ['training', organizationId],
+      ['activeClasses', organizationId],
+      ['classes', organizationId],
+      ['schedules', organizationId],
+      ['venues', organizationId],
+      ['students', organizationId],
+      ['student_kpi_stats', organizationId],
+      ['tuition', organizationId],
+      ['dashboard-stats', organizationId],
+    ];
+    keys.forEach((queryKey) => {
+      queryClient.invalidateQueries({ queryKey });
+    });
+  };
+
+  const handleConfirmDeleteClass = async () => {
+    if (!editingClassId || !isAdminOrOwner || deleting) return;
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      const res = await deleteClassAction(editingClassId);
+      if (res.success) {
+        resetForms();
+        handleClassDeleted();
+      } else {
+        setDeleteError(res.error || 'Lỗi khi xóa lớp học');
+      }
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Đã xảy ra lỗi không xác định.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   // --- Class Submission ---
@@ -216,6 +257,10 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   }
 
   const classes = venue.classes || [];
+  const editingClass = editingClassId ? classes.find((c: any) => c.id === editingClassId) : null;
+  const editingClassActiveSchedulesCount = editingClass
+    ? (editingClass.schedules || []).filter((s: any) => s.status === 'active').length
+    : 0;
   const activeClassesCount = classes.filter((c: any) => c.status === 'active').length;
   const students = venue.students || [];
   const totalStudents = students.length;
@@ -516,8 +561,8 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
       </div>
 
       {/* Class Modal */}
-      <Modal isOpen={isClassModalOpen} onClose={loading ? () => {} : resetForms}>
-        <ModalHeader title={editingClassId ? 'Sửa thông tin lớp' : 'Tạo lớp học mới'} onClose={loading ? () => {} : resetForms} />
+      <Modal isOpen={isClassModalOpen} onClose={loading || deleting ? () => {} : resetForms}>
+        <ModalHeader title={editingClassId ? 'Sửa thông tin lớp' : 'Tạo lớp học mới'} onClose={loading || deleting ? () => {} : resetForms} />
         <ModalBody>
           {error && (
             <div className="bg-danger-bg border border-danger text-danger px-4 py-3 rounded-md text-sm mb-5 flex items-center gap-2">
@@ -559,7 +604,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           {editingClassId ? (
             <ClassScheduleManager 
               classId={editingClassId}
-              schedules={classes.find((c: any) => c.id === editingClassId)?.schedules || []}
+              schedules={editingClass?.schedules || []}
               onSuccess={handleSuccess}
             />
           ) : (
@@ -569,8 +614,94 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           )}
         </ModalBody>
         <ModalFooter>
-          <Button type="button" variant="secondary" onClick={resetForms} disabled={loading}>Hủy</Button>
-          <Button type="submit" form="class-form" isLoading={loading} variant="primary">Lưu</Button>
+          <div className={styles.modalFooterSplit}>
+            {editingClassId && isAdminOrOwner ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className={styles.btnDeleteClass}
+                onClick={() => {
+                  setDeleteError('');
+                  setIsDeleteConfirmOpen(true);
+                }}
+                disabled={loading || deleting}
+                leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>delete_outline</span>}
+              >
+                Xóa lớp
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className={styles.modalFooterActions}>
+              <Button type="button" variant="secondary" onClick={resetForms} disabled={loading || deleting}>Hủy</Button>
+              <Button type="submit" form="class-form" isLoading={loading} disabled={deleting} variant="primary">Lưu</Button>
+            </div>
+          </div>
+        </ModalFooter>
+      </Modal>
+
+      {/* Delete Class Confirmation Modal */}
+      <Modal
+        isOpen={isDeleteConfirmOpen && Boolean(editingClass)}
+        maxWidth="460px"
+        onClose={deleting ? () => {} : () => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
+      >
+        <ModalHeader
+          title="Xác nhận xóa lớp học"
+          onClose={deleting ? () => {} : () => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
+        />
+        <ModalBody>
+          {deleteError && (
+            <div className={styles.deleteErrorBanner}>
+              <span className="material-icons-round" style={{ fontSize: 18 }}>error_outline</span>
+              <span>{deleteError}</span>
+            </div>
+          )}
+          <div className={styles.deleteConfirmContent}>
+            <p className={styles.deleteConfirmLead}>
+              Bạn có chắc chắn muốn xóa lớp <strong>{editingClass?.name}</strong> không?
+            </p>
+            <div className={styles.deleteImpactGrid}>
+              <div className={styles.deleteImpactItem}>
+                <span className={styles.deleteImpactValue}>{editingClass?.studentsCount ?? 0}</span>
+                <span className={styles.deleteImpactLabel}>Học viên</span>
+              </div>
+              <div className={styles.deleteImpactItem}>
+                <span className={styles.deleteImpactValue}>{editingClassActiveSchedulesCount}</span>
+                <span className={styles.deleteImpactLabel}>Lịch học</span>
+              </div>
+              <div className={styles.deleteImpactItem}>
+                <span className={styles.deleteImpactValue}>{editingClass?.coaches?.length ?? 0}</span>
+                <span className={styles.deleteImpactLabel}>HLV</span>
+              </div>
+            </div>
+            <div className={styles.deleteWarningBox}>
+              <span className="material-icons-round" style={{ fontSize: 18, flexShrink: 0 }}>warning_amber</span>
+              <span>
+                Hành động này không thể hoàn tác. Lịch học định kỳ, danh sách ghi danh học viên, phân công HLV và phiếu học phí liên quan sẽ bị xóa. Lịch sử các buổi học đã diễn ra vẫn được giữ lại.
+              </span>
+            </div>
+          </div>
+        </ModalBody>
+        <ModalFooter>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
+            disabled={deleting}
+          >
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            isLoading={deleting}
+            onClick={handleConfirmDeleteClass}
+            leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>delete_forever</span>}
+          >
+            Xóa vĩnh viễn
+          </Button>
         </ModalFooter>
       </Modal>
 

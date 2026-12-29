@@ -21,11 +21,11 @@ const DAYS_OPTIONS = [
 ];
 
 const PRESETS = [
-  { label: '2 - 4 - 6', days: [1, 3, 5] },
-  { label: '3 - 5 - 7', days: [2, 4, 6] },
-  { label: 'Cuối tuần (T7, CN)', days: [6, 0] },
-  { label: 'T2 - T6', days: [1, 2, 3, 4, 5] },
-  { label: 'Tất cả cả tuần', days: [1, 2, 3, 4, 5, 6, 0] },
+  { key: 'mwf', label: 'Thứ 2 - 4 - 6', days: [1, 3, 5] },
+  { key: 'tts', label: 'Thứ 3 - 5 - 7', days: [2, 4, 6] },
+  { key: 'weekend', label: 'Cuối tuần (T7, CN)', days: [6, 0] },
+  { key: 'weekdays', label: 'Thứ 2 đến Thứ 6', days: [1, 2, 3, 4, 5] },
+  { key: 'all', label: 'Tất cả cả tuần (T2 - CN)', days: [1, 2, 3, 4, 5, 6, 0] },
 ];
 
 export function formatDayOfWeek(day: number) {
@@ -139,17 +139,20 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
     }));
   };
 
-  const applyPreset = (presetDays: number[]) => {
-    const isExactMatch = 
-      quickAddData.days_of_week.length === presetDays.length &&
-      presetDays.every(d => quickAddData.days_of_week.includes(d));
+  const selectedPresetKey = PRESETS.find(
+    preset =>
+      quickAddData.days_of_week.length === preset.days.length &&
+      preset.days.every(d => quickAddData.days_of_week.includes(d))
+  )?.key ?? '';
 
-    if (isExactMatch) {
-      // Toggle off
+  const handlePresetChange = (presetKey: string) => {
+    if (!presetKey) {
       setQuickAddData(prev => ({ ...prev, days_of_week: [] }));
-    } else {
-      // Set preset
-      setQuickAddData(prev => ({ ...prev, days_of_week: [...presetDays] }));
+      return;
+    }
+    const preset = PRESETS.find(p => p.key === presetKey);
+    if (preset) {
+      setQuickAddData(prev => ({ ...prev, days_of_week: [...preset.days] }));
     }
   };
 
@@ -297,35 +300,50 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
             )}
           </div>
 
-          {/* Quick Presets Micro-chips */}
-          <div className={styles.presetsRow}>
-            <span className={styles.presetLabel}>Chọn nhanh:</span>
-            {PRESETS.map(preset => {
-              const isMatch = 
-                quickAddData.days_of_week.length === preset.days.length &&
-                preset.days.every(d => quickAddData.days_of_week.includes(d));
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => applyPreset(preset.days)}
-                  className={`${styles.presetChip} ${isMatch ? styles.presetChipActive : ''}`}
+          {/* Quick Presets Dropdown — visually separated from manual 7-day picker */}
+          <div className={styles.presetSection}>
+            <div className={styles.presetToolbar}>
+              <label htmlFor={`schedule-preset-${classId}`} className={styles.presetLabel}>
+                <span className={`material-icons-round ${styles.presetLabelIcon}`}>bolt</span>
+                <span>Chọn nhanh</span>
+              </label>
+              <div className={styles.presetSelectWrap}>
+                <select
+                  id={`schedule-preset-${classId}`}
+                  className={styles.presetSelect}
+                  value={selectedPresetKey || (quickAddData.days_of_week.length > 0 ? '__custom__' : '')}
+                  onChange={e => handlePresetChange(e.target.value)}
                 >
-                  {preset.label}
+                  <option value="">-- Chọn mẫu ngày học --</option>
+                  {!selectedPresetKey && quickAddData.days_of_week.length > 0 && (
+                    <option value="__custom__" disabled>
+                      Tùy chỉnh ({quickAddData.days_of_week.length} ngày)
+                    </option>
+                  )}
+                  {PRESETS.map(preset => (
+                    <option key={preset.key} value={preset.key}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+                <span className={`material-icons-round ${styles.presetSelectChevron}`} aria-hidden="true">
+                  expand_more
+                </span>
+              </div>
+              {quickAddData.days_of_week.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setQuickAddData(prev => ({ ...prev, days_of_week: [] }))}
+                  className={styles.presetClearBtn}
+                  title="Bỏ chọn tất cả"
+                >
+                  Bỏ chọn
                 </button>
-              );
-            })}
-            {quickAddData.days_of_week.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setQuickAddData(prev => ({ ...prev, days_of_week: [] }))}
-                className={`${styles.presetChip} ${styles.presetChipClear}`}
-                title="Bỏ chọn tất cả"
-              >
-                Xóa chọn
-              </button>
-            )}
+              )}
+            </div>
           </div>
+
+          <div className={styles.manualDaysLabel}>Hoặc chọn từng ngày</div>
 
           {/* 7-Day Modern Grid */}
           <div className={styles.daysGrid}>

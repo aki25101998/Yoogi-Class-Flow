@@ -585,6 +585,111 @@
 }
 
 /* ==========================================================================
+   MODAL FOOTER & DELETE CLASS CONFIRMATION
+   ========================================================================== */
+.modalFooterSplit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.modalFooterActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.btnDeleteClass {
+  color: var(--danger) !important;
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent) !important;
+  background-color: color-mix(in srgb, var(--danger) 6%, transparent) !important;
+}
+
+.btnDeleteClass:not(:disabled):hover {
+  background-color: var(--danger-bg) !important;
+  border-color: var(--danger) !important;
+  color: var(--danger-text) !important;
+}
+
+.deleteErrorBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger-text);
+  font-size: 0.875rem;
+  margin-bottom: 14px;
+}
+
+.deleteConfirmContent {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.deleteConfirmLead {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+
+.deleteImpactGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.deleteImpactItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 8px;
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+  border: 1px solid var(--border-light);
+}
+
+.deleteImpactValue {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+
+.deleteImpactLabel {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.deleteWarningBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  color: var(--danger-text);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+:global([data-theme='dark']) .deleteWarningBox {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+/* ==========================================================================
    RESPONSIVE
    ========================================================================== */
 
