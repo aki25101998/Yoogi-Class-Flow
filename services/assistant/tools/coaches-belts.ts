@@ -1,7 +1,113 @@
-import { formatTitleCase, isValidUuid, normalizeBirthDate, normalizePhone, normalizeText, safeErrorMessage } from '../helpers';
+import { formatTitleCase, isValidUuid, normalizeBirthDate, normalizeEmail, normalizePhone, normalizeText, safeErrorMessage } from '../helpers';
 import type { AssistantTool } from '../tool-registry';
 
 export const coachesBeltsTools: AssistantTool[] = [
+  {
+    name: 'create_coach',
+    description: 'Tạo hồ sơ huấn luyện viên (HLV) mới trong trung tâm (chỉ cần tên, không bắt buộc email/tài khoản đăng nhập). Tự chuẩn hóa viết hoa chữ đầu và chống trùng trong cùng trung tâm. Dùng khi người dùng muốn thêm HLV mới mà chưa có trong hệ thống.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Họ tên đầy đủ của HLV (bắt buộc).' },
+        role: { type: 'string', enum: ['head_coach', 'assistant_coach'], description: 'Vai trò mặc định assistant_coach nếu không nêu rõ.' },
+        nickname: { type: 'string' },
+        phone: { type: 'string' },
+        email: { type: 'string', description: 'Chỉ truyền nếu người dùng cung cấp email thật.' },
+        level: { type: 'string' },
+        membership_number: { type: 'string' },
+        cccd: { type: 'string' },
+        dob: { type: 'string', description: 'YYYY-MM-DD hoặc DD/MM/YYYY.' },
+        gender: { type: 'string' },
+        address: { type: 'string' },
+        note: { type: 'string' },
+      },
+      required: ['name'],
+    },
+    modules: ['coaches', 'members'],
+    authorize: ctx => ctx.isAdminOrOwner,
+    resolveRisk: () => ({ mode: 'auto' }),
+    async execute(ctx, args) {
+      const rawName = typeof args.name === 'string' ? formatTitleCase(args.name) : '';
+      if (!rawName || rawName.length > 120) {
+        return { ok: false, error: 'Tên huấn luyện viên phải từ 1 đến 120 ký tự.' };
+      }
+
+      const role = args.role === 'head_coach' ? 'head_coach' : 'assistant_coach';
+      let email: string | null = null;
+      if (typeof args.email === 'string' && args.email.trim()) {
+        email = normalizeEmail(args.email);
+        if (!email) return { ok: false, error: 'Email huấn luyện viên không hợp lệ.' };
+      }
+
+      let phone: string | null = null;
+      if (typeof args.phone === 'string' && args.phone.trim()) {
+        phone = normalizePhone(args.phone);
+        if (!phone) return { ok: false, error: 'Số điện thoại HLV không hợp lệ.' };
+      }
+
+      let dob: string | null = null;
+      if (typeof args.dob === 'string' && args.dob.trim()) {
+        dob = normalizeBirthDate(args.dob);
+        if (!dob) return { ok: false, error: 'Ngày sinh HLV không hợp lệ.' };
+      }
+
+      const nickname = typeof args.nickname === 'string' && args.nickname.trim() ? formatTitleCase(args.nickname) : null;
+      const level = typeof args.level === 'string' && args.level.trim() ? formatTitleCase(args.level) : null;
+
+      const { data, error } = await ctx.supabase.rpc('create_coach_profile', {
+        p_org_id: ctx.organizationId,
+        p_name: rawName,
+        p_role: role,
+        p_email: email,
+        p_phone: phone,
+        p_nickname: nickname,
+        p_level: level,
+        p_membership_number: typeof args.membership_number === 'string' && args.membership_number.trim() ? args.membership_number.trim() : null,
+        p_cccd: typeof args.cccd === 'string' && args.cccd.trim() ? args.cccd.trim() : null,
+        p_dob: dob,
+        p_gender: typeof args.gender === 'string' && args.gender.trim() ? args.gender.trim() : null,
+        p_address: typeof args.address === 'string' && args.address.trim() ? args.address.trim() : null,
+        p_note: typeof args.note === 'string' && args.note.trim() ? args.note.trim() : null,
+      });
+
+      if (error || !data) {
+        return { ok: false, error: safeErrorMessage(error, 'Không thể tạo hồ sơ huấn luyện viên.') };
+      }
+
+      const result = data as {
+        created?: boolean;
+        already_exists?: boolean;
+        coach_id: string;
+        name: string;
+        email?: string | null;
+        role: string;
+        status?: string;
+      };
+
+      const label = nickname || result.name || rawName;
+      if (result.already_exists) {
+        return {
+          ok: true,
+          mutated: false,
+          label,
+          data: result,
+          entityRefs: [{ kind: 'coach', id: result.coach_id, label }],
+        };
+      }
+
+      const roleLabel = result.role === 'head_coach' ? 'HLV trưởng' : 'HLV phụ';
+      return {
+        ok: true,
+        mutated: true,
+        outcome: 'created',
+        label,
+        summary: `Đã thêm huấn luyện viên "${result.name}" (${roleLabel}${result.email ? `, ${result.email}` : ', chưa gắn email'}).`,
+        data: result,
+        modules: ['coaches', 'members'],
+        entityRefs: [{ kind: 'coach', id: result.coach_id, label }],
+      };
+    },
+  },
   {
     name: 'update_coach_profile',
     description: 'Cập nhật hồ sơ chuyên môn/liên hệ của HLV (không đổi email đăng nhập, vai trò hoặc quyền hạn).',

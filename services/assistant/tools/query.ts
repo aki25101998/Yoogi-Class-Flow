@@ -359,7 +359,7 @@ export const queryTools: AssistantTool[] = [
             display_name: displayName,
             full_name: fullName,
             nickname: c.nickname ?? null,
-            email: member?.profiles?.email ?? null,
+            email: member?.profiles?.email && !member.profiles.email.endsWith('@yoogi.invalid') ? member.profiles.email : null,
             phone: c.phone ?? null,
             level: c.level ?? null,
             status: c.status,

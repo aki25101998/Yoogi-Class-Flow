@@ -415,6 +415,47 @@ test('the migration manifest rebuilds and records each coach independently', asy
       [beltC, beltA, beltB]);
     await db.query(`SELECT public.reset_finance_categories_to_default($1)`, [otherOrg]);
     assert.ok((await db.query(`SELECT count(*)::int AS c FROM public.finance_categories WHERE organization_id = $1`, [otherOrg])).rows[0].c > 0);
+
+    // Verify 055_create_coach_profile_rpc.sql: admin creates coach without email, dedupes by name,
+    // blocks non-admin callers, and rejects silently claiming an existing profile from another org.
+    await setActor({ auth: assistantCoachAuth });
+    await assert.rejects(
+      db.query(`SELECT public.create_coach_profile($1, 'Trương Hải Đăng')`, [otherOrg]),
+      /Quản trị viên hoặc Chủ sở hữu/,
+    );
+    await setActor({ auth: owner.auth_user_id });
+    const createdCoach = (await db.query(
+      `SELECT public.create_coach_profile($1, 'Trương Hải Đăng', 'assistant_coach', NULL, '0909123456') AS r`,
+      [otherOrg],
+    )).rows[0].r;
+    assert.equal(createdCoach.created, true);
+    assert.equal(createdCoach.already_exists, false);
+    assert.equal(createdCoach.name, 'Trương Hải Đăng');
+    assert.equal(createdCoach.email, null);
+    assert.equal(createdCoach.role, 'assistant_coach');
+    assert.ok(createdCoach.coach_id);
+
+    const dupCoach = (await db.query(
+      `SELECT public.create_coach_profile($1, '  trương   hải đăng ') AS r`,
+      [otherOrg],
+    )).rows[0].r;
+    assert.equal(dupCoach.created, false);
+    assert.equal(dupCoach.already_exists, true);
+    assert.equal(dupCoach.coach_id, createdCoach.coach_id);
+
+    await db.exec('RESET ROLE');
+    await db.query(`INSERT INTO public.profiles (email, name) VALUES ('external-coach@example.invalid', 'External Coach')`);
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    await assert.rejects(
+      db.query(`SELECT public.create_coach_profile($1, 'External Coach', 'assistant_coach', 'external-coach@example.invalid')`, [otherOrg]),
+      /đã tồn tại|mời thành viên/i,
+    );
+    const sameOrgEmail = (await db.query(
+      `SELECT public.create_coach_profile($1, 'Owner Coach', 'head_coach', 'owner@example.invalid') AS r`,
+      [org],
+    )).rows[0].r;
+    assert.equal(sameOrgEmail.already_exists, true);
   } finally {
     await db.close();
   }

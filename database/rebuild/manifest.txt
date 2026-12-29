@@ -54,3 +54,4 @@
 052_class_assistant_chat.sql
 053_fix_reset_organization_data.sql
 054_assistant_full_management.sql
+055_create_coach_profile_rpc.sql

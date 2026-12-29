@@ -1,6 +1,6 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 2.0.3<br>
+> **Phiên bản:** 2.0.4<br>
 > **Cập nhật lần cuối:** 2026-12-29<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
@@ -874,6 +874,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-12-29 | 2.0.1 | Chuẩn hóa tự động viết hoa chữ cái đầu mỗi từ (`formatTitleCase`, giữ nguyên từ viết tắt như `AGK`, `HLV`, `Q6`, `TP.HCM`) cho mọi tên riêng/tên mục khi Trợ lý AI tạo hoặc sửa (cơ sở, lớp học, học viên, phụ huynh, HLV, cấp đai, danh mục, quy tắc lương, vai trò, tên trung tâm và nhập Excel). |
 | 2026-12-29 | 2.0.2 | Bổ sung nút xóa nhanh lớp học (`deleteClassAction` + hộp thoại xác nhận hiển thị số học viên/lịch học/HLV bị ảnh hưởng) trong modal "Sửa thông tin lớp" (`/training/[venueId]`), đồng thời chuyển thanh chọn nhanh ngày học trong `ClassScheduleManager` thành dropdown gọn gàng có vạch phân tách rõ với dải chọn thủ công 7 ngày. |
 | 2026-12-29 | 2.0.3 | Tái thiết kế thẻ ca học trên "Vận hành hôm nay" (`/dashboard` — `Dashboard.module.css`) theo phân cấp thị giác tối giản: lược bỏ các pill màu sặc sỡ dư thừa (`NƠI DẠY`, `HLV` màu teal, chip emoji, nền đỏ đặc của `Hủy buổi`), đưa tên địa điểm lên làm tiêu điểm chính rõ nét (21px bold) kèm cột giờ dạng biên tập, 1 dòng phụ sạch (`Lớp · HLV`) và 1 status pill dịu mắt. |
+| 2026-12-29 | 2.0.4 | Bổ sung RPC `public.create_coach_profile` (`055_create_coach_profile_rpc.sql`) và công cụ AI `create_coach` cho phép Admin/Chủ sở hữu tạo nhanh hồ sơ HLV mới chỉ từ họ tên (chưa cần email đăng nhập, tự chuẩn hóa Title Case và chống trùng trong trung tâm); ẩn email giữ chỗ `@yoogi.invalid` trên `/coaches` và `list_coaches`. |
 
 ---
 

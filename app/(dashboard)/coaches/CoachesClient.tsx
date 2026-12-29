@@ -112,7 +112,9 @@ export default function CoachesClient() {
                       </button>
                     )}
                   </div>
-                  <div className={styles.entitySubtitle}>{member.email}</div>
+                  <div className={styles.entitySubtitle}>
+                    {member.email?.endsWith('@yoogi.invalid') ? 'Chưa gắn email đăng nhập' : member.email}
+                  </div>
                 </div>
                 <div className={styles.entityBadge}>
                   {member.status === 'suspended' ? <Badge variant="warning">Tạm ngưng</Badge> : <RoleBadge role={member.role} />}
