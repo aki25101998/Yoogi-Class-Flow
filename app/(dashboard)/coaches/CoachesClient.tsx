@@ -347,6 +347,15 @@ export default function CoachesClient({
         description="Quản lý hồ sơ chuyên môn, lớp phụ trách, vai trò và lời mời ngay tại một nơi"
         primaryAction={isAdminOrOwner ? (
           <div className={localStyles.headerActions}>
+            <ExportButton data={activeMembers} definition={CoachesExportDef} />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowImport(true)}
+              leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>upload_file</span>}
+            >
+              Nhập Excel
+            </Button>
             <Button
               type="button"
               onClick={() => {
@@ -360,7 +369,9 @@ export default function CoachesClient({
               Mời thành viên
             </Button>
           </div>
-        ) : undefined}
+        ) : (
+          <ExportButton data={activeMembers} definition={CoachesExportDef} />
+        )}
       />
 
       {actionError && (
@@ -709,19 +720,6 @@ export default function CoachesClient({
           })}
         </div>
       )}
-
-      {/* Secondary Excel Tools */}
-      <details className={localStyles.moreTools}>
-        <summary className={localStyles.moreToolsSummary}>Nhập / xuất Excel</summary>
-        <div className={localStyles.moreToolsRow}>
-          <ExportButton data={activeMembers} definition={CoachesExportDef} />
-          {isAdminOrOwner && (
-            <Button variant="outline" size="sm" onClick={() => setShowImport(true)}>
-              Nhập Excel
-            </Button>
-          )}
-        </div>
-      </details>
 
       {/* Invite Member Modal (compact, replaces bulky inline card) */}
       <Modal

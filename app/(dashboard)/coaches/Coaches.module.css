@@ -356,30 +356,6 @@
   background: var(--danger-bg);
 }
 
-/* ── Secondary footer toolbar (Excel Import/Export) ── */
-.moreTools {
-  font-size: 0.8125rem;
-  color: var(--text-secondary);
-}
-
-.moreToolsSummary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: 4px 0;
-  user-select: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.moreToolsRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-
 /* ── Invite Modal Link Card ── */
 .inviteLinkBox {
   display: flex;
