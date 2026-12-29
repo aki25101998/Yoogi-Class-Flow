@@ -53,6 +53,13 @@ interface CoachesClientProps {
   initialFilter?: DirectoryFilter;
 }
 
+const ROLE_SORT_ORDER: Record<string, number> = {
+  owner: 0,
+  admin: 1,
+  head_coach: 2,
+  assistant_coach: 3,
+};
+
 function getCustomTitle(customRoleTitle?: string | null, permissions?: string[] | null): string {
   if (customRoleTitle && customRoleTitle.trim()) return customRoleTitle.trim();
   const tag = (permissions || []).find(p => typeof p === 'string' && p.startsWith('title:'));
@@ -177,12 +184,19 @@ export default function CoachesClient({
           ? suspendedMembers
           : activeMembers;
 
-    if (!term) return source;
-    return source.filter(m => {
-      const customTitle = getCustomTitle(m.custom_role_title, m.permissions);
-      const searchableEmail = isPlaceholderEmail(m.email) ? '' : m.email;
-      return [m.name, m.originalName, m.nickname, searchableEmail, customTitle]
-        .some(value => value?.toLowerCase().includes(term));
+    const filtered = !term
+      ? source
+      : source.filter(m => {
+        const customTitle = getCustomTitle(m.custom_role_title, m.permissions);
+        const searchableEmail = isPlaceholderEmail(m.email) ? '' : m.email;
+        return [m.name, m.originalName, m.nickname, searchableEmail, customTitle]
+          .some(value => value?.toLowerCase().includes(term));
+      });
+
+    return [...filtered].sort((a, b) => {
+      const rankDiff = (ROLE_SORT_ORDER[a.role] ?? 99) - (ROLE_SORT_ORDER[b.role] ?? 99);
+      if (rankDiff !== 0) return rankDiff;
+      return (a.name || '').localeCompare(b.name || '', 'vi');
     });
   }, [filter, coachMembers, adminMembers, suspendedMembers, activeMembers, term]);
 
@@ -558,15 +572,14 @@ export default function CoachesClient({
                   ref={isMenuOpen ? menuContainerRef : undefined}
                 >
                   {isAdminOrOwner && member.coachId && (
-                    <Button
+                    <button
                       type="button"
-                      size="sm"
-                      variant="outline"
+                      className={localStyles.profileBtn}
                       disabled={actionLoading}
                       onClick={() => setProfileCoachId(member.coachId)}
                     >
                       Hồ sơ
-                    </Button>
+                    </button>
                   )}
 
                   {isSelf && !member.coachId && (

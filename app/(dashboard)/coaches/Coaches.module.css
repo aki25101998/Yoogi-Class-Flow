@@ -91,7 +91,7 @@
 .row,
 .inviteRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) 156px 96px 124px 168px;
+  grid-template-columns: minmax(0, 1.6fr) 156px 96px 124px 152px;
   gap: 16px;
   align-items: center;
   padding: 0 20px;
@@ -109,7 +109,7 @@
 }
 
 .actionsHeading {
-  text-align: right;
+  text-align: center;
 }
 
 .row {
@@ -247,9 +247,42 @@
 .colActions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
   position: relative;
+}
+
+.profileBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--primary);
+  background: transparent;
+  color: var(--primary);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.profileBtn:hover:not(:disabled) {
+  background: var(--primary-light);
+}
+
+.profileBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.profileBtn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .selfTag {
