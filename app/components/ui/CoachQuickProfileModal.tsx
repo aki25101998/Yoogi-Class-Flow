@@ -8,7 +8,12 @@ import { Badge } from './Badge';
 import { Input } from './Input';
 import { useCoachQuickProfile } from '@/hooks/useCoachQuickProfile';
 import { useDashboardContext } from '@/app/(dashboard)/DashboardProvider';
-import { updateCoachFullProfileAction, uploadAdminCoachAvatarAction } from '@/app/(dashboard)/coaches/actions';
+import {
+  inviteMemberAction,
+  revokeInvitationAction,
+  updateCoachFullProfileAction,
+  uploadAdminCoachAvatarAction,
+} from '@/app/(dashboard)/coaches/actions';
 import { useQueryClient } from '@tanstack/react-query';
 import styles from './CoachQuickProfileModal.module.css';
 
@@ -70,6 +75,12 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Link & invite email states (for placeholder coaches without auth account yet)
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [generatedInviteUrl, setGeneratedInviteUrl] = useState('');
+  const [inviteNotice, setInviteNotice] = useState('');
+
   // Sync data to form when editMode opens
   useEffect(() => {
     if (isOpen && data?.coach && !editMode) {
@@ -99,6 +110,9 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
       setSuccessMsg('');
       setAvatarFile(null);
       setAvatarPreview(null);
+      setInviteEmail('');
+      setGeneratedInviteUrl('');
+      setInviteNotice('');
     }
   }, [isOpen]);
 
@@ -156,15 +170,16 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
           }
         }
 
-        // 2. Update profile (skip empty email when coach has placeholder/no account email)
+        // 2. Update profile (only send email when coach already has an auth login account)
         const trimmedEmail = formData.email.trim();
         const originalRealEmail = data?.coach?.email && data.coach.email !== '-' && !data.coach.email.endsWith('@yoogi.invalid')
           ? data.coach.email
           : '';
+        const canUpdateAuthEmail = Boolean(data?.coach?.hasAuthAccount);
         const res = await updateCoachFullProfileAction(coachId, {
           name: formData.name,
           nickname: formData.nickname,
-          ...(trimmedEmail && trimmedEmail !== originalRealEmail ? { email: trimmedEmail } : {}),
+          ...(canUpdateAuthEmail && trimmedEmail && trimmedEmail !== originalRealEmail ? { email: trimmedEmail } : {}),
           phone: formData.phone,
           cccd: formData.cccd,
           photo_url: finalPhotoUrl
@@ -207,6 +222,71 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
         cccd: data.coach.cccd !== '-' ? data.coach.cccd : '',
         photo_url: data.coach.avatarUrl || ''
       });
+    }
+  };
+
+  const copyInviteLink = async (link: string) => {
+    setGeneratedInviteUrl(link);
+    try {
+      await navigator.clipboard.writeText(link);
+      setInviteNotice('Đã sao chép liên kết mời.');
+    } catch {
+      setInviteNotice('Chọn và sao chép liên kết bên dưới.');
+    }
+  };
+
+  const handleLinkAndInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!coachId || !data?.coach || inviteBusy) return;
+    const trimmed = inviteEmail.trim().toLowerCase();
+    if (!trimmed) {
+      setErrorMsg('Vui lòng nhập email của HLV.');
+      return;
+    }
+    setErrorMsg('');
+    setSuccessMsg('');
+    setInviteNotice('');
+    setInviteBusy(true);
+    try {
+      const inviteRole = data.coach.role === 'head_coach' ? 'head_coach' : 'assistant_coach';
+      const res = await inviteMemberAction(trimmed, inviteRole, undefined, undefined, coachId);
+      if (res.success && res.invitationUrl) {
+        setInviteEmail('');
+        await copyInviteLink(res.invitationUrl);
+        setSuccessMsg('Đã tạo lời mời liên kết với hồ sơ HLV này.');
+        void queryClient.invalidateQueries({ queryKey: ['coach_quick_profile'] });
+        void queryClient.invalidateQueries({ queryKey: ['coaches'] });
+        await refetch();
+        router.refresh();
+      } else {
+        setErrorMsg(res.error || 'Không tạo được lời mời.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Lỗi hệ thống khi tạo lời mời.');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleRevokePendingInvite = async (invitationId: string, email: string) => {
+    if (inviteBusy || !window.confirm(`Thu hồi lời mời gửi tới "${email}"?`)) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    setInviteBusy(true);
+    try {
+      const res = await revokeInvitationAction(invitationId);
+      if (res.success) {
+        setGeneratedInviteUrl('');
+        setInviteNotice('');
+        setSuccessMsg('Đã thu hồi lời mời.');
+        void queryClient.invalidateQueries({ queryKey: ['coach_quick_profile'] });
+        await refetch();
+        router.refresh();
+      } else {
+        setErrorMsg(res.error || 'Không thu hồi được lời mời.');
+      }
+    } finally {
+      setInviteBusy(false);
     }
   };
 
@@ -332,7 +412,17 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
               
               <Input label="Tên HLV" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
               <Input label="Tên gọi / Nickname" value={formData.nickname} onChange={(e) => setFormData({ ...formData, nickname: e.target.value })} />
-              <Input label="Email" type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
+              {data.coach.hasAuthAccount ? (
+                <Input label="Email" type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
+              ) : (
+                <div className={styles.infoItem}>
+                  <span className={styles.infoLabel}>Email đăng nhập</span>
+                  <div className={styles.readonlyField}>Chưa gắn tài khoản đăng nhập</div>
+                  <span className={styles.readonlyHint}>
+                    Đóng chỉnh sửa và dùng mục &ldquo;Gắn email &amp; mời đăng nhập&rdquo; bên ngoài để tạo link mời liên kết đúng hồ sơ này.
+                  </span>
+                </div>
+              )}
               <Input label="Số điện thoại" type="tel" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
               <Input label="CCCD / CMND" value={formData.cccd} onChange={(e) => setFormData({ ...formData, cccd: e.target.value })} />
               
@@ -381,6 +471,82 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
             </div>
           )}
         </div>
+
+        {/* 3. LINK EMAIL & INVITE LOGIN (when placeholder coach has no auth account yet) */}
+        {!editMode && isAdminOrOwner && !data.coach.hasAuthAccount && (
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h4 className={styles.sectionTitle}>Gắn email &amp; mời đăng nhập</h4>
+              <div className={styles.sectionDivider}></div>
+            </div>
+            <div className={styles.inviteBox}>
+              {data.coach.pendingInvitation ? (
+                <>
+                  <div className={styles.invitePendingRow}>
+                    <div className={styles.invitePendingMeta}>
+                      <span className={styles.infoLabel}>Đang chờ chấp nhận lời mời</span>
+                      <span className={styles.invitePendingEmail}>{data.coach.pendingInvitation.email}</span>
+                    </div>
+                    <div className={styles.inviteActions}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={inviteBusy}
+                        onClick={() => copyInviteLink(new URL(`/invite/${data.coach.pendingInvitation!.id}`, window.location.origin).href)}
+                        leftIcon={<span className="material-icons-round" style={{ fontSize: 16 }}>content_copy</span>}
+                      >
+                        Sao chép link
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className={styles.btnDangerOutline}
+                        disabled={inviteBusy}
+                        onClick={() => handleRevokePendingInvite(data.coach.pendingInvitation!.id, data.coach.pendingInvitation!.email)}
+                      >
+                        Thu hồi
+                      </Button>
+                    </div>
+                  </div>
+                  {generatedInviteUrl && (
+                    <Input
+                      label={inviteNotice || 'Liên kết lời mời'}
+                      value={generatedInviteUrl}
+                      readOnly
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  )}
+                </>
+              ) : (
+                <form onSubmit={handleLinkAndInvite} className={styles.inviteFormRow}>
+                  <div className={styles.inviteInputWrap}>
+                    <Input
+                      label="Email của HLV"
+                      type="email"
+                      required
+                      placeholder="vd: nguyenhuyhoang@gmail.com"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    isLoading={inviteBusy}
+                    leftIcon={<span className="material-icons-round" style={{ fontSize: 16 }}>send</span>}
+                  >
+                    Tạo link mời
+                  </Button>
+                </form>
+              )}
+              <p className={styles.inviteHint}>
+                Khi HLV mở link và đăng nhập đúng email này, tài khoản sẽ tự gắn vào hồ sơ hiện tại (giữ nguyên lớp học, lịch dạy và chấm công).
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* 4. ASSIGNED CLASSES */}
         {!editMode && (

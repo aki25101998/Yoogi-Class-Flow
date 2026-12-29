@@ -29,7 +29,8 @@ export function useCoachQuickProfile(organizationId: string | undefined, coachId
             profiles (
               name,
               email,
-              avatar_url
+              avatar_url,
+              auth_user_id
             )
           )
         `)
@@ -124,6 +125,21 @@ export function useCoachQuickProfile(organizationId: string | undefined, coachId
       const joinedAt = coachData.created_at;
 
       const photoUrl = coachData.photo_url || profile?.avatar_url || null;
+      const hasAuthAccount = Boolean(profile?.auth_user_id);
+
+      let pendingInvitation: { id: string; email: string } | null = null;
+      if (!hasAuthAccount) {
+        const { data: inviteData } = await supabase
+          .from('organization_invitations')
+          .select('id, email')
+          .eq('organization_id', organizationId)
+          .eq('target_coach_id', coachId)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (inviteData) pendingInvitation = { id: inviteData.id, email: inviteData.email };
+      }
 
       return {
         coach: {
@@ -132,6 +148,8 @@ export function useCoachQuickProfile(organizationId: string | undefined, coachId
           originalName: profile?.name || '-',
           nickname: coachData.nickname || '',
           email: profile?.email || '-',
+          hasAuthAccount,
+          pendingInvitation,
           phone: coachData.phone || '-',
           cccd: coachData.cccd || '-',
           role: role,

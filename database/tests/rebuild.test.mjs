@@ -21,7 +21,7 @@ test('the migration manifest rebuilds and records each coach independently', asy
       CREATE ROLE authenticated;
       CREATE ROLE service_role;
       CREATE SCHEMA auth;
-      CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
+      CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb DEFAULT '{}'::jsonb);
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
         SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
@@ -456,6 +456,66 @@ test('the migration manifest rebuilds and records each coach independently', asy
       [org],
     )).rows[0].r;
     assert.equal(sameOrgEmail.already_exists, true);
+
+    // Verify 056_link_coach_invitation.sql: accepting an invite with target_coach_id links auth.users
+    // directly onto the existing placeholder coach profile (Case A: brand-new user) and repoints an
+    // existing multi-workspace user cleanly without creating duplicate coach records (Case B).
+    await db.exec('RESET ROLE');
+    const newAuthId = (await db.query(
+      `INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'hai.dang@example.invalid') RETURNING id`,
+    )).rows[0].id;
+    const inviteA = (await db.query(
+      `INSERT INTO public.organization_invitations (organization_id, email, role, invited_by, status, target_coach_id, expires_at)
+       VALUES ($1, 'hai.dang@example.invalid', 'assistant_coach', $2, 'pending', $3, now() + interval '7 days') RETURNING id`,
+      [otherOrg, owner.id, createdCoach.coach_id],
+    )).rows[0].id;
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: newAuthId });
+    const acceptA = (await db.query(`SELECT public.accept_invitation($1) AS r`, [inviteA])).rows[0].r;
+    assert.equal(acceptA.success, true, acceptA.error);
+    assert.equal(acceptA.coach_id, createdCoach.coach_id);
+    assert.equal(acceptA.linked, true);
+    await db.exec('RESET ROLE');
+    const linkedProfileA = (await db.query(
+      `SELECT p.auth_user_id, p.email FROM public.coaches c
+       JOIN public.organization_members m ON m.id = c.organization_member_id
+       JOIN public.profiles p ON p.id = m.user_id WHERE c.id = $1`,
+      [createdCoach.coach_id],
+    )).rows[0];
+    assert.deepEqual(linkedProfileA, { auth_user_id: newAuthId, email: 'hai.dang@example.invalid' });
+
+    // Case B: existing auth user from org joins otherOrg by taking over a placeholder coach profile.
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    const placeholderB = (await db.query(
+      `SELECT public.create_coach_profile($1, 'Multi Org Coach', 'head_coach') AS r`,
+      [otherOrg],
+    )).rows[0].r;
+    await db.exec('RESET ROLE');
+    const existingAuthId = (await db.query(
+      `INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'multi@example.invalid') RETURNING id`,
+    )).rows[0].id;
+    await db.query(
+      `INSERT INTO public.profiles (auth_user_id, email, name) VALUES ($1, 'multi@example.invalid', 'Multi Existing')`,
+      [existingAuthId],
+    );
+    const inviteB = (await db.query(
+      `INSERT INTO public.organization_invitations (organization_id, email, role, invited_by, status, target_coach_id, expires_at)
+       VALUES ($1, 'multi@example.invalid', 'head_coach', $2, 'pending', $3, now() + interval '7 days') RETURNING id`,
+      [otherOrg, owner.id, placeholderB.coach_id],
+    )).rows[0].id;
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: existingAuthId });
+    const acceptB = (await db.query(`SELECT public.accept_invitation($1) AS r`, [inviteB])).rows[0].r;
+    assert.equal(acceptB.success, true, acceptB.error);
+    assert.equal(acceptB.coach_id, placeholderB.coach_id);
+    assert.equal(acceptB.linked, true);
+    await db.exec('RESET ROLE');
+    const coachesNamedMulti = (await db.query(
+      `SELECT count(*)::int AS c FROM public.coaches WHERE organization_id = $1 AND id = $2`,
+      [otherOrg, placeholderB.coach_id],
+    )).rows[0].c;
+    assert.equal(coachesNamedMulti, 1);
   } finally {
     await db.close();
   }

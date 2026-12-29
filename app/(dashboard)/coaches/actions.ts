@@ -66,9 +66,10 @@ export async function inviteMemberAction(
   email: string,
   role: OrganizationRole,
   customRoleTitle?: string,
-  customPermissions?: string[]
+  customPermissions?: string[],
+  targetCoachId?: string
 ) {
-  const res = await inviteMember(email, role, customRoleTitle, customPermissions);
+  const res = await inviteMember(email, role, customRoleTitle, customPermissions, targetCoachId);
   if (res.success) revalidatePath('/coaches');
   return res;
 }

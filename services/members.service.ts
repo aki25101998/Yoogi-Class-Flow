@@ -24,7 +24,8 @@ export async function inviteMember(
   email: string, 
   role: OrganizationRole,
   customRoleTitle?: string,
-  customPermissions?: string[]
+  customPermissions?: string[],
+  targetCoachId?: string
 ): Promise<{ success: boolean; error?: string; invitationCreated?: boolean; invitationUrl?: string; invitationId?: string; expiresAt?: string }> {
   const context = await getCurrentOrganizationContext();
   if (!context || !context.organization) return { success: false, error: 'Not authenticated or no organization context' };
@@ -36,17 +37,58 @@ export async function inviteMember(
     return { success: false, error: 'Chỉ Chủ trung tâm có thể mời Quản trị viên.' };
   }
 
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalizedEmail)) {
+    return { success: false, error: 'Địa chỉ email không hợp lệ.' };
+  }
+
   const supabase = await createClient();
 
+  if (targetCoachId) {
+    const { data: targetCoach, error: targetErr } = await supabase
+      .from('coaches')
+      .select('id, organization_members!inner(id, role, profiles(id, auth_user_id, email))')
+      .eq('id', targetCoachId)
+      .eq('organization_id', context.organization.id)
+      .maybeSingle();
+    if (targetErr || !targetCoach) {
+      return { success: false, error: 'Không tìm thấy hồ sơ HLV cần liên kết trong trung tâm.' };
+    }
+    const targetMember: any = Array.isArray(targetCoach.organization_members)
+      ? targetCoach.organization_members[0]
+      : targetCoach.organization_members;
+    const targetProfile: any = targetMember?.profiles
+      ? (Array.isArray(targetMember.profiles) ? targetMember.profiles[0] : targetMember.profiles)
+      : null;
+    if (targetProfile?.auth_user_id) {
+      return { success: false, error: 'HLV này đã có tài khoản đăng nhập rồi.' };
+    }
+
+    const { data: existingTargetInvite } = await supabase
+      .from('organization_invitations')
+      .select('id, email')
+      .eq('organization_id', context.organization.id)
+      .eq('target_coach_id', targetCoachId)
+      .eq('status', 'pending')
+      .maybeSingle();
+
+    if (existingTargetInvite) {
+      return {
+        success: false,
+        error: `HLV này đang có lời mời chờ cho ${existingTargetInvite.email}. Hãy thu hồi lời mời cũ trước khi tạo mới.`,
+      };
+    }
+  }
+
   // Check if already a member
-  const { data: existingProfile } = await supabase.from('profiles').select('id').eq('email', email.toLowerCase()).single();
+  const { data: existingProfile } = await supabase.from('profiles').select('id').eq('email', normalizedEmail).maybeSingle();
   if (existingProfile) {
     const { data: existingMember } = await supabase.from('organization_members')
       .select('id')
       .eq('organization_id', context.organization.id)
       .eq('user_id', existingProfile.id)
       .eq('status', 'active')
-      .single();
+      .maybeSingle();
     if (existingMember) {
       return { success: false, error: 'Người dùng này đã là thành viên của tổ chức.' };
     }
@@ -56,9 +98,9 @@ export async function inviteMember(
   const { data: existingInvite } = await supabase.from('organization_invitations')
     .select('id')
     .eq('organization_id', context.organization.id)
-    .eq('email', email.toLowerCase())
+    .eq('email', normalizedEmail)
     .eq('status', 'pending')
-    .single();
+    .maybeSingle();
 
   if (existingInvite) {
     return { success: false, error: 'Lời mời cho email này đã tồn tại và đang chờ xử lý.' };
@@ -79,13 +121,14 @@ export async function inviteMember(
 
   const invitePayload: Record<string, any> = {
     organization_id: context.organization.id,
-    email: email.toLowerCase(),
+    email: normalizedEmail,
     role,
     permissions,
     custom_role_title: trimmedTitle,
     invited_by: context.profile.id,
     status: 'pending',
-    expires_at: expiresAt.toISOString()
+    expires_at: expiresAt.toISOString(),
+    ...(targetCoachId ? { target_coach_id: targetCoachId } : {}),
   };
 
   let { data: newInvite, error } = await supabase.from('organization_invitations').insert([invitePayload]).select().single();
@@ -378,7 +421,7 @@ export async function updateCoachFullProfile(
 
   const supabase = await createClient();
 
-  // 1. Fetch coach to get organization_member_id and user_id (via organization_members)
+  // 1. Fetch coach to get organization_member_id, profile id, and auth_user_id
   const { data: coach, error: fetchCoachError } = await supabase
     .from('coaches')
     .select(`
@@ -387,7 +430,12 @@ export async function updateCoachFullProfile(
       organization_members (
         id,
         user_id,
-        role
+        role,
+        profiles (
+          id,
+          auth_user_id,
+          email
+        )
       )
     `)
     .eq('id', coachId)
@@ -400,9 +448,27 @@ export async function updateCoachFullProfile(
 
   const memberId = coach.organization_member_id;
   // @ts-ignore
-  const userId = coach.organization_members?.user_id;
-  // @ts-ignore
-  const currentRole = coach.organization_members?.role;
+  const memberObj = Array.isArray(coach.organization_members) ? coach.organization_members[0] : coach.organization_members;
+  const userId = memberObj?.user_id;
+  const profileObj = memberObj?.profiles
+    ? (Array.isArray(memberObj.profiles) ? memberObj.profiles[0] : memberObj.profiles)
+    : null;
+  const authUserId: string | null = profileObj?.auth_user_id ?? null;
+  const currentRole = memberObj?.role;
+
+  // Validate email update before mutating other fields (avoid "User not found" when coach has no auth account yet)
+  if (data.email !== undefined) {
+    const trimmedEmail = data.email.trim().toLowerCase();
+    if (!authUserId) {
+      return {
+        success: false,
+        error: 'HLV này chưa có tài khoản đăng nhập. Hãy đóng chế độ chỉnh sửa và dùng mục "Gắn email & mời đăng nhập" để liên kết đúng hồ sơ.',
+      };
+    }
+    if (!trimmedEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmedEmail)) {
+      return { success: false, error: 'Email không hợp lệ.' };
+    }
+  }
 
   // 2. Update coaches table (role & permissions live solely on organization_members)
   const coachUpdate: any = {};
@@ -451,10 +517,10 @@ export async function updateCoachFullProfile(
       if (data.name !== undefined) profileUpdate.name = data.name;
       // Note: Updating email in profiles doesn't automatically update auth.users email unless handled by triggers.
       // Usually, it's better to update auth.users via adminClient.auth.admin.updateUserById
-      if (data.email !== undefined) {
-        profileUpdate.email = data.email;
-        // Also update auth.users if needed
-        const authRes = await adminClient.auth.admin.updateUserById(userId, { email: data.email });
+      if (data.email !== undefined && authUserId) {
+        const nextEmail = data.email.trim().toLowerCase();
+        profileUpdate.email = nextEmail;
+        const authRes = await adminClient.auth.admin.updateUserById(authUserId, { email: nextEmail });
         if (authRes.error) {
           console.error('Failed to update auth user email', authRes.error);
           return { success: false, error: 'Lỗi khi cập nhật email đăng nhập: ' + authRes.error.message };

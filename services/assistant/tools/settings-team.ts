@@ -19,7 +19,7 @@ import type { AssistantTool } from '../tool-registry';
 export const settingsTeamTools: AssistantTool[] = [
   {
     name: 'invite_member',
-    description: 'Tạo lời mời tham gia trung tâm qua email (yêu cầu xác nhận; Owner/Admin).',
+    description: 'Tạo lời mời tham gia trung tâm qua email (yêu cầu xác nhận; Owner/Admin). Nếu muốn gắn email vào hồ sơ HLV chưa có tài khoản đăng nhập, hãy truyền thêm target_coach_id.',
     parameters: {
       type: 'object',
       properties: {
@@ -27,6 +27,7 @@ export const settingsTeamTools: AssistantTool[] = [
         role: { type: 'string', enum: ['admin', 'head_coach', 'assistant_coach'] },
         custom_role_title: { type: 'string' },
         permissions: { type: 'array', items: { type: 'string' } },
+        target_coach_id: { type: 'string', description: 'UUID của hồ sơ HLV chưa gắn tài khoản đăng nhập cần liên kết.' },
       },
       required: ['email', 'role'],
     },
@@ -62,6 +63,7 @@ export const settingsTeamTools: AssistantTool[] = [
         args.role as OrganizationRole,
         typeof args.custom_role_title === 'string' ? args.custom_role_title : undefined,
         Array.isArray(args.permissions) ? args.permissions.filter((p): p is string => typeof p === 'string') : undefined,
+        isValidUuid(args.target_coach_id) ? args.target_coach_id : undefined,
       );
       if (!res.success) return { ok: false, error: res.error || 'Không tạo được lời mời.' };
       return {
