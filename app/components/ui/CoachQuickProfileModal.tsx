@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useTransition, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { Modal } from './Modal';
 import { Button } from './Button';
@@ -70,10 +71,14 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Avatar upload states
+  // Avatar upload & Facebook-style menu/lightbox states
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
+  const [isAvatarLightboxOpen, setIsAvatarLightboxOpen] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const avatarMenuRef = useRef<HTMLDivElement>(null);
 
   // Link & invite email states (for placeholder coaches without auth account yet)
   const [inviteEmail, setInviteEmail] = useState('');
@@ -110,11 +115,48 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
       setSuccessMsg('');
       setAvatarFile(null);
       setAvatarPreview(null);
+      setIsAvatarMenuOpen(false);
+      setIsAvatarLightboxOpen(false);
       setInviteEmail('');
       setGeneratedInviteUrl('');
       setInviteNotice('');
     }
   }, [isOpen]);
+
+  // Close avatar menu on outside click / Escape
+  useEffect(() => {
+    if (!isAvatarMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (avatarMenuRef.current && !avatarMenuRef.current.contains(event.target as Node)) {
+        setIsAvatarMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setIsAvatarMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [isAvatarMenuOpen]);
+
+  // Close avatar lightbox on Escape without closing the modal underneath
+  useEffect(() => {
+    if (!isAvatarLightboxOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setIsAvatarLightboxOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [isAvatarLightboxOpen]);
 
   if (!isOpen) return null;
 
@@ -126,25 +168,101 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
     });
   };
 
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        setErrorMsg('Kích thước ảnh không được vượt quá 2MB');
-        return;
-      }
-      if (!file.type.startsWith('image/')) {
-        setErrorMsg('Vui lòng chọn file hình ảnh (jpg, png, webp)');
-        return;
-      }
-      
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMsg('Kích thước ảnh không được vượt quá 2MB');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Vui lòng chọn file hình ảnh (jpg, png, webp)');
+      return;
+    }
+
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    // Edit mode: stage locally until clicking "Lưu thay đổi".
+    if (editMode) {
       setAvatarFile(file);
       const reader = new FileReader();
       reader.onloadend = () => {
         setAvatarPreview(reader.result as string);
       };
       reader.readAsDataURL(file);
-      setErrorMsg('');
+      return;
+    }
+
+    // View mode: upload & save immediately (Facebook-style quick update).
+    if (!coachId || avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('avatar', file);
+      const uploadRes = await uploadAdminCoachAvatarAction(coachId, fd);
+      if (!uploadRes.success || !uploadRes.avatarUrl) {
+        setErrorMsg(uploadRes.error || 'Lỗi khi tải ảnh lên.');
+        return;
+      }
+      const saveRes = await updateCoachFullProfileAction(coachId, { photo_url: uploadRes.avatarUrl });
+      if (!saveRes.success) {
+        setErrorMsg(saveRes.error || 'Không lưu được ảnh đại diện.');
+        return;
+      }
+      setAvatarPreview(uploadRes.avatarUrl);
+      setFormData(prev => ({ ...prev, photo_url: uploadRes.avatarUrl! }));
+      setSuccessMsg('Đã cập nhật ảnh đại diện.');
+      void queryClient.invalidateQueries({ queryKey: ['coach_quick_profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['coaches'] });
+      await refetch();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Lỗi khi cập nhật ảnh đại diện.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setIsAvatarMenuOpen(false);
+    if (editMode) {
+      setAvatarPreview(null);
+      setAvatarFile(null);
+      setFormData(prev => ({ ...prev, photo_url: '' }));
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    if (!coachId || avatarBusy) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    setAvatarBusy(true);
+    try {
+      const saveRes = await updateCoachFullProfileAction(coachId, { photo_url: '' });
+      if (!saveRes.success) {
+        setErrorMsg(saveRes.error || 'Không xóa được ảnh đại diện.');
+        return;
+      }
+      setAvatarPreview(null);
+      setAvatarFile(null);
+      setFormData(prev => ({ ...prev, photo_url: '' }));
+      setSuccessMsg('Đã gỡ ảnh đại diện.');
+      void queryClient.invalidateQueries({ queryKey: ['coach_quick_profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['coaches'] });
+      await refetch();
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleAvatarTrigger = () => {
+    if (avatarBusy || isPending) return;
+    if (isAdminOrOwner) {
+      setIsAvatarMenuOpen(prev => !prev);
+      return;
+    }
+    if (avatarPreview) {
+      setIsAvatarLightboxOpen(true);
     }
   };
 
@@ -332,14 +450,91 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
           </div>
         )}
 
-        {/* 1. PROFILE IDENTITY */}
+        {/* 1. PROFILE IDENTITY (Facebook-style interactive avatar) */}
         <div className={styles.profileIdentity}>
           <div className={styles.profileInfo}>
-            <div className={styles.avatarWrapper}>
-              {avatarPreview ? (
-                <img src={avatarPreview} alt="Avatar" className={styles.avatarImage} />
+            <div className={styles.avatarContainer} ref={avatarMenuRef}>
+              <input
+                type="file"
+                ref={fileInputRef}
+                style={{ display: 'none' }}
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleAvatarChange}
+              />
+              {isAdminOrOwner || avatarPreview ? (
+                <button
+                  type="button"
+                  className={`${styles.avatarWrapper} ${styles.avatarInteractive}`}
+                  onClick={handleAvatarTrigger}
+                  disabled={avatarBusy || isPending}
+                  aria-haspopup={isAdminOrOwner ? 'menu' : undefined}
+                  aria-expanded={isAdminOrOwner ? isAvatarMenuOpen : undefined}
+                  aria-label={isAdminOrOwner ? 'Tùy chọn ảnh đại diện' : 'Xem ảnh đại diện'}
+                  title={isAdminOrOwner ? 'Bấm để xem hoặc thay đổi ảnh đại diện' : 'Xem ảnh đại diện'}
+                >
+                  {avatarPreview ? (
+                    <img src={avatarPreview} alt="Avatar" className={styles.avatarImage} />
+                  ) : (
+                    <span className="material-icons-round" style={{ fontSize: 32 }}>person</span>
+                  )}
+                </button>
               ) : (
-                <span className="material-icons-round" style={{ fontSize: 32 }}>person</span>
+                <div className={styles.avatarWrapper}>
+                  <span className="material-icons-round" style={{ fontSize: 32 }}>person</span>
+                </div>
+              )}
+
+              {isAdminOrOwner && (
+                <span className={styles.avatarCameraBadge} aria-hidden="true">
+                  <span className={`material-icons-round ${styles.avatarCameraIcon}`}>
+                    {avatarBusy ? 'hourglass_top' : 'photo_camera'}
+                  </span>
+                </span>
+              )}
+
+              {isAdminOrOwner && isAvatarMenuOpen && (
+                <div className={styles.avatarMenu} role="menu">
+                  {avatarPreview && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.avatarMenuItem}
+                      onClick={() => {
+                        setIsAvatarMenuOpen(false);
+                        setIsAvatarLightboxOpen(true);
+                      }}
+                    >
+                      <span className={`material-icons-round ${styles.avatarMenuItemIcon}`}>visibility</span>
+                      <span>Xem ảnh đại diện</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.avatarMenuItem}
+                    onClick={() => {
+                      setIsAvatarMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    <span className={`material-icons-round ${styles.avatarMenuItemIcon}`}>photo_library</span>
+                    <span>{avatarPreview ? 'Thay đổi ảnh' : 'Tải ảnh đại diện'}</span>
+                  </button>
+                  {avatarPreview && (
+                    <>
+                      <div className={styles.avatarMenuDivider} />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`${styles.avatarMenuItem} ${styles.avatarMenuDanger}`}
+                        onClick={handleRemoveAvatar}
+                      >
+                        <span className={`material-icons-round ${styles.avatarMenuItemIcon}`}>delete_outline</span>
+                        <span>Xóa ảnh</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             </div>
             
@@ -380,36 +575,6 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
           
           {editMode ? (
             <div className={styles.infoGrid}>
-              <div className="flex flex-col gap-2">
-                <span className={styles.infoLabel}>Ảnh đại diện</span>
-                <div className={styles.avatarUploadRow}>
-                  {avatarPreview ? (
-                    <img src={avatarPreview} alt="Preview" style={{ width: 48, height: 48, borderRadius: 8, objectFit: 'cover' }} />
-                  ) : (
-                    <div style={{ width: 48, height: 48, borderRadius: 8, background: 'var(--border-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-                      <span className="material-icons-round">person</span>
-                    </div>
-                  )}
-                  <div className="flex gap-2">
-                    <Button type="button" variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
-                      Thay ảnh
-                    </Button>
-                    {avatarPreview && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => {
-                        setAvatarPreview(null);
-                        setAvatarFile(null);
-                        setFormData(prev => ({ ...prev, photo_url: '' }));
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                      }}>
-                        Xóa ảnh
-                      </Button>
-                    )}
-                  </div>
-                  <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept="image/*" onChange={handleAvatarChange} />
-                </div>
-              </div>
-              <div></div> {/* Empty div to force correct grid flow if needed, but it's ok */}
-              
               <Input label="Tên HLV" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
               <Input label="Tên gọi / Nickname" value={formData.nickname} onChange={(e) => setFormData({ ...formData, nickname: e.target.value })} />
               {data.coach.hasAuthAccount ? (
@@ -417,10 +582,10 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
               ) : (
                 <div className={styles.infoItem}>
                   <span className={styles.infoLabel}>Email đăng nhập</span>
-                  <div className={styles.readonlyField}>Chưa gắn tài khoản đăng nhập</div>
-                  <span className={styles.readonlyHint}>
-                    Đóng chỉnh sửa và dùng mục &ldquo;Gắn email &amp; mời đăng nhập&rdquo; bên ngoài để tạo link mời liên kết đúng hồ sơ này.
-                  </span>
+                  <div className={styles.readonlyField} title="Chưa gắn tài khoản đăng nhập">
+                    <span className={`material-icons-round ${styles.readonlyFieldIcon}`} aria-hidden="true">link_off</span>
+                    <span className={styles.readonlyFieldText}>Chưa gắn email</span>
+                  </div>
                 </div>
               )}
               <Input label="Số điện thoại" type="tel" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
@@ -662,32 +827,60 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose, accountAction
   // We rely on Modal's own container for width and headers, 
   // ensuring styling matches other generic modals exactly.
   return (
-    <Modal isOpen={isOpen} onClose={(!isPending) ? onClose : () => {}}>
-      <div className="modal-header">
-        <h2>{editMode ? 'Chỉnh sửa hồ sơ HLV' : 'Hồ sơ HLV'}</h2>
-        {!isPending && (
-          <button type="button" onClick={onClose} className="modal-close-btn" aria-label="Close modal">
-            <span className="material-icons-round" style={{ fontSize: '20px' }}>close</span>
+    <>
+      <Modal isOpen={isOpen} onClose={isPending || avatarBusy || isAvatarLightboxOpen ? () => {} : onClose}>
+        <div className="modal-header">
+          <h2>{editMode ? 'Chỉnh sửa hồ sơ HLV' : 'Hồ sơ HLV'}</h2>
+          {!isPending && !avatarBusy && (
+            <button type="button" onClick={onClose} className="modal-close-btn" aria-label="Close modal">
+              <span className="material-icons-round" style={{ fontSize: '20px' }}>close</span>
+            </button>
+          )}
+        </div>
+        
+        <div className="modal-body">
+          {renderContent()}
+        </div>
+        
+        <div className="modal-footer">
+          {editMode ? (
+            <>
+              <Button variant="secondary" onClick={handleCancel} disabled={isPending || avatarBusy}>Hủy</Button>
+              <Button variant="primary" onClick={handleSave} isLoading={isPending} disabled={isPending || avatarBusy} leftIcon={!isPending && <span className="material-icons-round" style={{ fontSize: 18 }}>save</span>}>
+                Lưu thay đổi
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" onClick={onClose} disabled={avatarBusy}>Đóng</Button>
+          )}
+        </div>
+      </Modal>
+
+      {isAvatarLightboxOpen && avatarPreview && typeof document !== 'undefined' && createPortal(
+        <div
+          className={styles.lightboxOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh đại diện"
+          onClick={() => setIsAvatarLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            className={styles.lightboxClose}
+            aria-label="Đóng xem ảnh"
+            onClick={() => setIsAvatarLightboxOpen(false)}
+          >
+            <span className="material-icons-round">close</span>
           </button>
-        )}
-      </div>
-      
-      <div className="modal-body">
-        {renderContent()}
-      </div>
-      
-      <div className="modal-footer">
-        {editMode ? (
-          <>
-            <Button variant="secondary" onClick={handleCancel} disabled={isPending}>Hủy</Button>
-            <Button variant="primary" onClick={handleSave} isLoading={isPending} disabled={isPending} leftIcon={!isPending && <span className="material-icons-round" style={{ fontSize: 18 }}>save</span>}>
-              Lưu thay đổi
-            </Button>
-          </>
-        ) : (
-          <Button variant="secondary" onClick={onClose}>Đóng</Button>
-        )}
-      </div>
-    </Modal>
+          <img
+            src={avatarPreview}
+            alt={data?.coach?.originalName || 'Ảnh đại diện HLV'}
+            className={styles.lightboxImage}
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

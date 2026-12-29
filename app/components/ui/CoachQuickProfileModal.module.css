@@ -48,24 +48,171 @@
   gap: var(--space-4);
 }
 
+.avatarContainer {
+  position: relative;
+  flex-shrink: 0;
+}
+
 .avatarWrapper {
   position: relative;
   width: 72px;
   height: 72px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background-color: var(--surface-hover);
   border: 1px solid var(--border-light);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
+  padding: 0;
+  overflow: hidden;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.avatarInteractive {
+  cursor: pointer;
+}
+
+.avatarInteractive:hover {
+  border-color: var(--primary);
+}
+
+.avatarInteractive:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.avatarCameraBadge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1.5px solid var(--border-light);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-main);
+  pointer-events: none;
+}
+
+.avatarCameraIcon {
+  font-size: 14px !important;
+}
+
+.avatarMenu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-lg);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:global([data-theme='dark']) .avatarMenu {
+  background: #131b2b;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.avatarMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.avatarMenuItem:hover {
+  background: var(--surface-hover);
+}
+
+.avatarMenuItemIcon {
+  font-size: 17px !important;
+  color: var(--text-secondary);
+}
+
+.avatarMenuDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-light);
+}
+
+.avatarMenuDanger {
+  color: var(--danger-text);
+}
+
+.avatarMenuDanger .avatarMenuItemIcon {
+  color: var(--danger-text);
+}
+
+.avatarMenuDanger:hover {
+  background: var(--danger-bg);
+}
+
+.lightboxOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(9, 10, 15, 0.85);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.lightboxImage {
+  max-width: min(90vw, 560px);
+  max-height: 82vh;
+  border-radius: var(--radius-xl);
+  object-fit: contain;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.lightboxClose {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(17, 20, 28, 0.72);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.lightboxClose:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .avatarImage {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: var(--radius-md);
 }
 
 .profileDetails {
@@ -171,7 +318,8 @@
 .infoItem {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .infoLabel {
@@ -276,15 +424,30 @@
 
 .readonlyField {
   background-color: var(--surface-hover);
-  border: 1px solid transparent;
+  border: 1px solid var(--border-light);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
   height: 40px;
   display: flex;
   align-items: center;
-  font-size: 0.95rem;
-  color: var(--text-secondary);
+  gap: 6px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: not-allowed;
+}
+
+.readonlyFieldIcon {
+  font-size: 16px !important;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.readonlyFieldText {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .readonlyHint {
