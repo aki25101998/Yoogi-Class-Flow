@@ -12,7 +12,7 @@ import { hasWorkspacePermission } from '@/utils/auth/workspace-permissions';
 
 const ADMIN_NAV = [
   { section: 'VẬN HÀNH', items: [
-    { icon: 'people', label: 'Huấn luyện viên', route: '/coaches', permission: 'manage_coaches' },
+    { icon: 'people', label: 'Huấn luyện viên', route: '/coaches', permission: ['manage_coaches', 'manage_members'] },
     { icon: 'groups', label: 'Học viên', route: '/students', permission: 'manage_students' },
     { icon: 'school', label: 'Cơ sở và lớp học', route: '/training', permission: 'manage_venues' },
     { icon: 'calendar_month', label: 'Lịch dạy', submenus: [

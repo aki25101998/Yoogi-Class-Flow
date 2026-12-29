@@ -11,8 +11,8 @@ export const MODULE_REVALIDATE_PATHS: Record<AssistantModule, string[]> = {
   tuition: ['/tuition', '/finance'],
   finance: ['/finance', '/settings/finance-categories'],
   payroll: ['/payroll', '/payroll/periods', '/payroll/salary-rules', '/my-earnings', '/finance'],
-  members: ['/settings/members', '/coaches'],
-  roles: ['/settings/roles', '/settings/members'],
+  members: ['/coaches'],
+  roles: ['/settings/roles', '/coaches'],
   settings: ['/settings', '/settings/version-history', '/tuition'],
 };
 

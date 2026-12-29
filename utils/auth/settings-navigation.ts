@@ -3,7 +3,6 @@ import { hasWorkspacePermission } from './workspace-permissions';
 
 const settingsLinks = [
   { label: 'Trung tâm', icon: 'apartment', route: '/settings', permissions: ['manage_settings'] },
-  { label: 'Đội ngũ', icon: 'manage_accounts', route: '/settings/members', permissions: ['manage_members'] },
   { label: 'Vai trò & quyền', icon: 'admin_panel_settings', route: '/settings/roles', permissions: ['manage_settings', 'manage_members'] },
   { label: 'Danh mục thu chi', icon: 'category', route: '/settings/finance-categories', permissions: ['manage_settings'] },
   { label: 'Cấp đai', icon: 'military_tech', route: '/settings/belts', permissions: ['manage_settings'] },

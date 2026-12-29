@@ -1,0 +1,483 @@
+/* ==========================================================================
+   COACHES & TEAM — Unified, Streamlined Directory
+   ========================================================================== */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+}
+
+/* ── Header actions ── */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── Compact notice banner for pending invites ── */
+.pendingBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent);
+  color: var(--text-main);
+  font-size: 0.875rem;
+}
+
+:global([data-theme='dark']) .pendingBanner {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.pendingBannerLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pendingBannerIcon {
+  font-size: 18px !important;
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+.pendingBannerBtn {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: var(--radius-full);
+  transition: background-color 0.15s ease;
+}
+
+.pendingBannerBtn:hover {
+  background: var(--primary-light);
+}
+
+.errorAlert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger-text);
+  font-size: 0.875rem;
+}
+
+/* ── Unified Directory Table/List ── */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  container-type: inline-size;
+}
+
+.listHeader,
+.row,
+.inviteRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 156px 96px 124px 168px;
+  gap: 16px;
+  align-items: center;
+  padding: 0 20px;
+}
+
+.listHeader {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.actionsHeading {
+  text-align: right;
+}
+
+.row {
+  position: relative;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.row:hover {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border-light));
+  background: var(--surface-hover);
+}
+
+.rowMenuOpen {
+  z-index: 20;
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border-light));
+}
+
+.inviteRow {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  background: var(--surface-hover);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-xl);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.inviteRow:hover {
+  border-color: var(--warning);
+  background: var(--surface);
+}
+
+.colPerson {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--primary-light);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1.5px solid var(--border-light);
+}
+
+.avatarOwner {
+  background: color-mix(in srgb, var(--accent-energy) 14%, var(--surface));
+  color: var(--accent-energy);
+  border-color: color-mix(in srgb, var(--accent-energy) 28%, transparent);
+}
+
+.avatarInvite {
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+}
+
+.avatarImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.personInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.personNameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.personName {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.personSub {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.personSubMuted {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.colRole,
+.colStatus,
+.colClasses {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.classCount {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.classCountMuted {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.colActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  position: relative;
+}
+
+.selfTag {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.moreBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-light);
+  background: var(--surface);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.moreBtn:hover:not(:disabled),
+.moreBtnActive {
+  background: var(--surface-hover);
+  border-color: var(--border);
+  color: var(--text-main);
+}
+
+.moreBtn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.moreBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.menuDropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 184px;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:global([data-theme='dark']) .menuDropdown {
+  background: #131b2b;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.menuItem:hover {
+  background: var(--surface-hover);
+}
+
+.menuItemIcon {
+  font-size: 17px !important;
+  color: var(--text-secondary);
+}
+
+.menuDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-light);
+}
+
+.menuItemDanger {
+  color: var(--danger-text);
+}
+
+.menuItemDanger .menuItemIcon {
+  color: var(--danger-text);
+}
+
+.menuItemDanger:hover {
+  background: var(--danger-bg);
+}
+
+/* ── Secondary footer toolbar (Excel Import/Export) ── */
+.moreTools {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.moreToolsSummary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.moreToolsRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+/* ── Invite Modal Link Card ── */
+.inviteLinkBox {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inviteSuccessBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
+  color: var(--text-main);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.inviteSuccessIcon {
+  font-size: 20px !important;
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.inviteFormGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.roleHint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* ── Responsive container breakpoints ── */
+@container (max-width: 50rem) {
+  .listHeader {
+    display: none;
+  }
+
+  .row,
+  .inviteRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "person person"
+      "role status"
+      "classes actions";
+    gap: 10px 12px;
+    padding: 14px 16px;
+  }
+
+  .colPerson {
+    grid-area: person;
+  }
+
+  .colRole {
+    grid-area: role;
+  }
+
+  .colStatus {
+    grid-area: status;
+    justify-content: flex-end;
+  }
+
+  .colClasses {
+    grid-area: classes;
+  }
+
+  .colActions {
+    grid-area: actions;
+    justify-content: flex-end;
+  }
+}
+
+@container (max-width: 28rem) {
+  .row,
+  .inviteRow {
+    grid-template-areas:
+      "person person"
+      "role status"
+      "classes classes"
+      "actions actions";
+  }
+
+  .colActions {
+    padding-top: 10px;
+    border-top: 1px solid var(--border-light);
+    justify-content: flex-start;
+  }
+}
+
+.loadingText {
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}

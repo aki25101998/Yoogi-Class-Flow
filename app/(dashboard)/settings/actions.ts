@@ -16,7 +16,6 @@ function revalidateAllOrganizationPaths() {
   revalidatePath('/payroll');
   revalidatePath('/settings');
   revalidatePath('/settings/belts');
-  revalidatePath('/settings/members');
   revalidatePath('/settings/version-history');
   revalidatePath('/settings/data');
 }

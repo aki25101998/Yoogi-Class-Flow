@@ -5,6 +5,8 @@ import type { OrganizationRole } from '@/types/organization';
 interface CoachDirectoryMember {
   id: string;
   role: OrganizationRole;
+  custom_role_title?: string;
+  permissions?: string[];
   status: string;
   name: string;
   originalName: string;
@@ -72,6 +74,8 @@ export function useCoaches(organizationId: string | undefined) {
           name: nickname || originalName,
           originalName,
           nickname,
+          custom_role_title: m.custom_role_title || '',
+          permissions: Array.isArray(m.permissions) ? m.permissions : [],
           email: m.profiles?.email || '-',
           coachId: m.coaches?.[0]?.id,
           photoUrl,

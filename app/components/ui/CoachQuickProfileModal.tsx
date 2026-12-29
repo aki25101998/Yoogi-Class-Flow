@@ -62,10 +62,13 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
   // Sync data to form when editMode opens
   useEffect(() => {
     if (isOpen && data?.coach && !editMode) {
+      const cleanEmail = data.coach.email && data.coach.email !== '-' && !data.coach.email.endsWith('@yoogi.invalid')
+        ? data.coach.email
+        : '';
       setFormData({
         name: data.coach.originalName !== '-' ? data.coach.originalName : '',
         nickname: data.coach.nickname || '',
-        email: data.coach.email !== '-' ? data.coach.email : '',
+        email: cleanEmail,
         phone: data.coach.phone !== '-' ? data.coach.phone : '',
         cccd: data.coach.cccd !== '-' ? data.coach.cccd : '',
         photo_url: data.coach.avatarUrl || ''
@@ -142,11 +145,15 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
           }
         }
 
-        // 2. Update profile
+        // 2. Update profile (skip empty email when coach has placeholder/no account email)
+        const trimmedEmail = formData.email.trim();
+        const originalRealEmail = data?.coach?.email && data.coach.email !== '-' && !data.coach.email.endsWith('@yoogi.invalid')
+          ? data.coach.email
+          : '';
         const res = await updateCoachFullProfileAction(coachId, {
           name: formData.name,
           nickname: formData.nickname,
-          email: formData.email,
+          ...(trimmedEmail && trimmedEmail !== originalRealEmail ? { email: trimmedEmail } : {}),
           phone: formData.phone,
           cccd: formData.cccd,
           photo_url: finalPhotoUrl
@@ -178,10 +185,13 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
     setAvatarFile(null);
     if (data?.coach) {
       setAvatarPreview(data.coach.avatarUrl || null);
+      const cleanEmail = data.coach.email && data.coach.email !== '-' && !data.coach.email.endsWith('@yoogi.invalid')
+        ? data.coach.email
+        : '';
       setFormData({
         name: data.coach.originalName !== '-' ? data.coach.originalName : '',
         nickname: data.coach.nickname || '',
-        email: data.coach.email !== '-' ? data.coach.email : '',
+        email: cleanEmail,
         phone: data.coach.phone !== '-' ? data.coach.phone : '',
         cccd: data.coach.cccd !== '-' ? data.coach.cccd : '',
         photo_url: data.coach.avatarUrl || ''
@@ -327,7 +337,7 @@ export function CoachQuickProfileModal({ coachId, isOpen, onClose }: CoachQuickP
             <div className={styles.infoGrid}>
               <div className={styles.infoItem}>
                 <span className={styles.infoLabel}>Email</span>
-                {data.coach.email !== '-' ? (
+                {data.coach.email && data.coach.email !== '-' && !data.coach.email.endsWith('@yoogi.invalid') ? (
                   <span className={styles.infoValue}>{data.coach.email}</span>
                 ) : (
                   <span className={styles.infoValueEmpty}>Chưa cập nhật</span>

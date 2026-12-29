@@ -51,7 +51,62 @@ export async function updateCoachNicknameAction(coachId: string, nickname: strin
   return { success: true };
 }
 
-import { updateCoachFullProfile } from '@/services/members.service';
+import {
+  changeRole,
+  inviteMember,
+  reactivateMember,
+  removeMember,
+  revokeInvitation,
+  suspendMember,
+  updateCoachFullProfile,
+} from '@/services/members.service';
+import type { OrganizationRole } from '@/types/organization';
+
+export async function inviteMemberAction(
+  email: string,
+  role: OrganizationRole,
+  customRoleTitle?: string,
+  customPermissions?: string[]
+) {
+  const res = await inviteMember(email, role, customRoleTitle, customPermissions);
+  if (res.success) revalidatePath('/coaches');
+  return res;
+}
+
+export async function revokeInvitationAction(id: string) {
+  const res = await revokeInvitation(id);
+  if (res.success) revalidatePath('/coaches');
+  return res;
+}
+
+export async function removeMemberAction(id: string) {
+  const res = await removeMember(id);
+  if (res.success) revalidatePath('/coaches');
+  return res;
+}
+
+export async function reactivateMemberAction(id: string) {
+  const res = await reactivateMember(id);
+  if (res.success) revalidatePath('/coaches');
+  return res;
+}
+
+export async function suspendMemberAction(id: string) {
+  const res = await suspendMember(id);
+  if (res.success) revalidatePath('/coaches');
+  return res;
+}
+
+export async function changeRoleAction(
+  id: string,
+  newRole: OrganizationRole,
+  customRoleTitle?: string,
+  customPermissions?: string[]
+) {
+  const res = await changeRole(id, newRole, customRoleTitle, customPermissions);
+  if (res.success) revalidatePath('/coaches');
+  return res;
+}
 
 export async function updateCoachFullProfileAction(
   coachId: string,
