@@ -206,7 +206,13 @@ export async function importVenuesBatchAction(venues: any[]) {
 
 // --- CLASSES ---
 
-export async function addClassAction(data: { name: string; venue_id: string; status: string; default_tuition_fee?: number }) {
+export async function addClassAction(data: {
+  name: string;
+  venue_id: string;
+  status: string;
+  default_tuition_fee?: number;
+  initial_schedules?: Array<{ day_of_week: number; start_time: string; end_time: string }>;
+}) {
   const context = await getCurrentOrganizationContext();
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
@@ -218,8 +224,29 @@ export async function addClassAction(data: { name: string; venue_id: string; sta
     return { success: false, error: 'Tên lớp học không được để trống.' };
   }
 
-  if (data.status === 'active') {
-    return { success: false, error: 'Lớp đang hoạt động cần có ít nhất một lịch học. Vui lòng tạo lớp ở trạng thái "Ngừng hoạt động" và thêm lịch học trước khi kích hoạt.' };
+  // Normalize & validate optional initial schedules
+  const seenKeys = new Set<string>();
+  const validSchedules: Array<{ day_of_week: number; start_time: string; end_time: string }> = [];
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  for (const raw of data.initial_schedules ?? []) {
+    const start = String(raw.start_time ?? '').slice(0, 5);
+    const end = String(raw.end_time ?? '').slice(0, 5);
+    const day = Number(raw.day_of_week);
+    if (!Number.isInteger(day) || day < 0 || day > 6 || !timePattern.test(start) || !timePattern.test(end)) {
+      return { success: false, error: 'Ngày hoặc giờ học không hợp lệ.' };
+    }
+    if (end <= start) {
+      return { success: false, error: 'Giờ kết thúc phải sau giờ bắt đầu.' };
+    }
+    const key = `${day}|${start}|${end}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      validSchedules.push({ day_of_week: day, start_time: start, end_time: end });
+    }
+  }
+
+  if (data.status === 'active' && validSchedules.length === 0) {
+    return { success: false, error: 'Lớp đang hoạt động cần có ít nhất một lịch học. Vui lòng thêm lịch học bên dưới hoặc chọn trạng thái "Ngừng hoạt động".' };
   }
 
   const supabase = await createClient();
@@ -236,22 +263,74 @@ export async function addClassAction(data: { name: string; venue_id: string; sta
     return { success: false, error: 'Địa điểm không thuộc tổ chức hiện tại.' };
   }
 
+  const firstSchedule = validSchedules[0];
   const { data: newClass, error } = await supabase.from('venue_classes').insert({
     organization_id: orgId,
     venue_id: data.venue_id,
     name: data.name.trim(),
-    status: data.status,
+    status: 'inactive',
     default_tuition_fee: Math.max(0, Number(data.default_tuition_fee) || 0),
-    start_time: '18:00', // default
-    end_time: '20:00'
+    start_time: firstSchedule?.start_time ?? '18:00',
+    end_time: firstSchedule?.end_time ?? '20:00'
   }).select().single();
 
-  if (error) return { success: false, error: error.message };
-  
-  // Note: Coach assignment is now handled separately via assignCoachAction
+  if (error || !newClass) return { success: false, error: error?.message || 'Không thể tạo lớp học.' };
+
+  // Save initial recurring schedules grouped by time slot; roll back the new class if any slot fails.
+  if (validSchedules.length > 0) {
+    const groups = new Map<string, { start: string; end: string; days: number[] }>();
+    for (const sch of validSchedules) {
+      const slotKey = `${sch.start_time}|${sch.end_time}`;
+      const existing = groups.get(slotKey);
+      if (existing) existing.days.push(sch.day_of_week);
+      else groups.set(slotKey, { start: sch.start_time, end: sch.end_time, days: [sch.day_of_week] });
+    }
+
+    for (const group of groups.values()) {
+      const { error: scheduleError } = await supabase.rpc('save_recurring_schedule', {
+        p_org_id: orgId,
+        p_schedule_id: null,
+        p_class_id: newClass.id,
+        p_venue_id: data.venue_id,
+        p_days: group.days,
+        p_start: group.start,
+        p_end: group.end,
+        p_coaches: [],
+        p_effective_from: null,
+        p_effective_until: null,
+        p_keep_dates: false,
+      });
+
+      if (scheduleError) {
+        await supabase.from('venue_classes').delete().eq('id', newClass.id).eq('organization_id', orgId);
+        return {
+          success: false,
+          error: scheduleError.code === 'P0001'
+            ? scheduleError.message
+            : 'Không lưu được lịch học. Đã hủy tạo lớp.',
+        };
+      }
+    }
+  }
+
+  if (data.status === 'active') {
+    const { error: activateError } = await supabase
+      .from('venue_classes')
+      .update({ status: 'active' })
+      .eq('id', newClass.id)
+      .eq('organization_id', orgId);
+    if (activateError) {
+      return { success: false, error: `Đã tạo lớp và lịch học nhưng chưa kích hoạt được lớp: ${activateError.message}` };
+    }
+  }
 
   revalidatePath('/training');
-  return { success: true };
+  revalidatePath(`/training/${data.venue_id}`);
+  revalidatePath('/classes');
+  revalidatePath('/schedule');
+  revalidatePath('/dashboard');
+  revalidatePath('/attendance');
+  return { success: true, classId: newClass.id };
 }
 
 export async function updateClassAction(id: string, data: { name: string; venue_id: string; status: string; default_tuition_fee?: number }) {

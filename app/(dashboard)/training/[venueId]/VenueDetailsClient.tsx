@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardContext } from '../../DashboardProvider';
 import { useTrainingVenueDetails, useTrainingFormLookups } from '@/hooks/useTrainingManagement';
 import { addClassAction, updateClassAction, deleteClassAction, addStudentAction, updateStudentAction } from '../actions';
-import ClassScheduleManager, { formatDayOfWeek } from '@/app/(dashboard)/classes/components/ClassScheduleManager';
+import ClassScheduleManager, { formatDayOfWeek, type DraftScheduleItem } from '@/app/(dashboard)/classes/components/ClassScheduleManager';
 
 import { Button } from '@/app/components/ui/Button';
 import { Input, Select } from '@/app/components/ui/Input';
@@ -30,6 +30,12 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const [isClassModalOpen, setIsClassModalOpen] = useState(false);
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [classForm, setClassForm] = useState({ name: '', status: 'active', default_tuition_fee: 0 });
+  const [draftSchedules, setDraftSchedules] = useState<DraftScheduleItem[]>([]);
+  const [pendingDraft, setPendingDraft] = useState<{ days_of_week: number[]; start_time: string; end_time: string }>({
+    days_of_week: [],
+    start_time: '18:00',
+    end_time: '19:30',
+  });
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -42,8 +48,17 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const handleDraftPendingChange = useCallback(
+    (pending: { days_of_week: number[]; start_time: string; end_time: string }) => {
+      setPendingDraft(pending);
+    },
+    [],
+  );
+
   const resetForms = () => {
     setClassForm({ name: '', status: 'active', default_tuition_fee: 0 });
+    setDraftSchedules([]);
+    setPendingDraft({ days_of_week: [], start_time: '18:00', end_time: '19:30' });
     setStudentForm({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
     setIsClassModalOpen(false);
     setIsDeleteConfirmOpen(false);
@@ -57,6 +72,10 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const handleSuccess = () => {
     queryClient.invalidateQueries({ queryKey: ['training', organizationId] });
     queryClient.invalidateQueries({ queryKey: ['activeClasses', organizationId] });
+    queryClient.invalidateQueries({ queryKey: ['classes', organizationId] });
+    queryClient.invalidateQueries({ queryKey: ['schedules', organizationId] });
+    queryClient.invalidateQueries({ queryKey: ['todaySessions', organizationId] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard-stats', organizationId] });
   };
 
   const handleClassDeleted = () => {
@@ -123,7 +142,31 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           setError(res.error || 'Lỗi khi cập nhật lớp');
         }
       } else {
-        const res = await addClassAction(payload);
+        // Merge already-added draft shifts with any days currently selected in the open schedule picker.
+        const mergedMap = new Map<string, { day_of_week: number; start_time: string; end_time: string }>();
+        for (const item of draftSchedules) {
+          mergedMap.set(`${item.day_of_week}|${item.start_time}|${item.end_time}`, {
+            day_of_week: item.day_of_week,
+            start_time: item.start_time,
+            end_time: item.end_time,
+          });
+        }
+        if (pendingDraft.days_of_week.length > 0) {
+          if (pendingDraft.end_time <= pendingDraft.start_time) {
+            setError('Giờ kết thúc phải sau giờ bắt đầu.');
+            setLoading(false);
+            return;
+          }
+          for (const day of pendingDraft.days_of_week) {
+            mergedMap.set(`${day}|${pendingDraft.start_time}|${pendingDraft.end_time}`, {
+              day_of_week: day,
+              start_time: pendingDraft.start_time,
+              end_time: pendingDraft.end_time,
+            });
+          }
+        }
+        const initial_schedules = [...mergedMap.values()];
+        const res = await addClassAction({ ...payload, initial_schedules });
         if (res.success) {
           resetForms();
           handleSuccess();
@@ -602,15 +645,40 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
 
           {/* LỊCH HỌC SECTION */}
           {editingClassId ? (
-            <ClassScheduleManager 
+            <ClassScheduleManager
+              key={editingClassId}
               classId={editingClassId}
               schedules={editingClass?.schedules || []}
               onSuccess={handleSuccess}
             />
           ) : (
-            <div className="border-t border-light pt-6 mt-4 text-center text-muted italic text-sm">
-              Vui lòng lưu lớp học trước khi thêm lịch.
-            </div>
+            <ClassScheduleManager
+              key="new-class-schedule"
+              draftMode
+              schedules={draftSchedules}
+              onSuccess={() => {}}
+              onDraftAdd={(items) => {
+                setDraftSchedules(prev => {
+                  const next = [...prev];
+                  for (const item of items) {
+                    const dup = next.some(
+                      x => x.day_of_week === item.day_of_week
+                        && x.start_time === item.start_time
+                        && x.end_time === item.end_time,
+                    );
+                    if (!dup) next.push(item);
+                  }
+                  return next;
+                });
+              }}
+              onDraftUpdate={(updated) => {
+                setDraftSchedules(prev => prev.map(item => (item.id === updated.id ? updated : item)));
+              }}
+              onDraftDelete={(id) => {
+                setDraftSchedules(prev => prev.filter(item => item.id !== id));
+              }}
+              onDraftPendingChange={handleDraftPendingChange}
+            />
           )}
         </ModalBody>
         <ModalFooter>

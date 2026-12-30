@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   addScheduleToClassAction, 
   updateScheduleTimeAction, 
@@ -40,14 +40,36 @@ export function formatClassSchedules(schedules?: any[]) {
   return uniqueDays.join(', ');
 }
 
-interface ClassScheduleManagerProps {
-  classId: string;
-  schedules: any[];
-  onSuccess: () => void;
+export interface DraftScheduleItem {
+  id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  status: 'active';
 }
 
-export default function ClassScheduleManager({ classId, schedules, onSuccess }: ClassScheduleManagerProps) {
-  const [isAddingSchedule, setIsAddingSchedule] = useState(false);
+interface ClassScheduleManagerProps {
+  classId?: string;
+  schedules: any[];
+  onSuccess: () => void;
+  draftMode?: boolean;
+  onDraftAdd?: (items: DraftScheduleItem[]) => void;
+  onDraftUpdate?: (item: DraftScheduleItem) => void;
+  onDraftDelete?: (id: string) => void;
+  onDraftPendingChange?: (pending: { days_of_week: number[]; start_time: string; end_time: string }) => void;
+}
+
+export default function ClassScheduleManager({
+  classId,
+  schedules,
+  onSuccess,
+  draftMode = false,
+  onDraftAdd,
+  onDraftUpdate,
+  onDraftDelete,
+  onDraftPendingChange,
+}: ClassScheduleManagerProps) {
+  const [isAddingSchedule, setIsAddingSchedule] = useState(draftMode && schedules.length === 0);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
@@ -59,6 +81,23 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
     effective_from: '',
     effective_until: ''
   });
+
+  useEffect(() => {
+    if (!draftMode || !onDraftPendingChange) return;
+    if (isAddingSchedule) {
+      onDraftPendingChange({
+        days_of_week: quickAddData.days_of_week,
+        start_time: quickAddData.start_time,
+        end_time: quickAddData.end_time,
+      });
+    } else {
+      onDraftPendingChange({
+        days_of_week: [],
+        start_time: quickAddData.start_time,
+        end_time: quickAddData.end_time,
+      });
+    }
+  }, [draftMode, isAddingSchedule, onDraftPendingChange, quickAddData.days_of_week, quickAddData.start_time, quickAddData.end_time]);
 
   const [editScheduleData, setEditScheduleData] = useState({
     day_of_week: 1,
@@ -83,7 +122,26 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
       setScheduleError('Vui lòng chọn ít nhất một ngày học trong tuần');
       return;
     }
+    if (quickAddData.end_time <= quickAddData.start_time) {
+      setScheduleError('Giờ kết thúc phải sau giờ bắt đầu');
+      return;
+    }
 
+    if (draftMode) {
+      const items: DraftScheduleItem[] = quickAddData.days_of_week.map((day) => ({
+        id: `draft-${day}-${quickAddData.start_time}-${quickAddData.end_time}-${crypto.randomUUID().slice(0, 8)}`,
+        day_of_week: day,
+        start_time: quickAddData.start_time,
+        end_time: quickAddData.end_time,
+        status: 'active',
+      }));
+      onDraftAdd?.(items);
+      setIsAddingSchedule(false);
+      setQuickAddData(prev => ({ ...prev, days_of_week: [] }));
+      return;
+    }
+
+    if (!classId) return;
     setScheduleLoading(true);
     const res = await addScheduleToClassAction({
       class_id: classId,
@@ -107,6 +165,21 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
 
   const handleUpdateSchedule = async (id: string) => {
     setScheduleError('');
+    if (editScheduleData.end_time <= editScheduleData.start_time) {
+      setScheduleError('Giờ kết thúc phải sau giờ bắt đầu');
+      return;
+    }
+    if (draftMode) {
+      onDraftUpdate?.({
+        id,
+        day_of_week: editScheduleData.day_of_week,
+        start_time: editScheduleData.start_time,
+        end_time: editScheduleData.end_time,
+        status: 'active',
+      });
+      setEditingScheduleId(null);
+      return;
+    }
     setScheduleLoading(true);
     const res = await updateScheduleTimeAction(id, editScheduleData);
     setScheduleLoading(false);
@@ -119,6 +192,10 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
   };
 
   const handleDeleteSchedule = async (id: string) => {
+    if (draftMode) {
+      onDraftDelete?.(id);
+      return;
+    }
     if (!confirm('Bạn có chắc muốn xóa lịch này khỏi lớp?')) return;
     setScheduleLoading(true);
     const res = await deleteScheduleFromClassAction(id);
@@ -303,13 +380,13 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
           {/* Quick Presets Dropdown — visually separated from manual 7-day picker */}
           <div className={styles.presetSection}>
             <div className={styles.presetToolbar}>
-              <label htmlFor={`schedule-preset-${classId}`} className={styles.presetLabel}>
+              <label htmlFor={`schedule-preset-${classId || 'new'}`} className={styles.presetLabel}>
                 <span className={`material-icons-round ${styles.presetLabelIcon}`}>bolt</span>
                 <span>Chọn nhanh</span>
               </label>
               <div className={styles.presetSelectWrap}>
                 <select
-                  id={`schedule-preset-${classId}`}
+                  id={`schedule-preset-${classId || 'new'}`}
                   className={styles.presetSelect}
                   value={selectedPresetKey || (quickAddData.days_of_week.length > 0 ? '__custom__' : '')}
                   onChange={e => handlePresetChange(e.target.value)}
@@ -403,7 +480,7 @@ export default function ClassScheduleManager({ classId, schedules, onSuccess }: 
               onClick={handleAddSchedule}
             >
               <span className="material-icons-round" style={{ fontSize: 16 }}>add_circle</span>
-              <span>{scheduleLoading ? 'Đang lưu...' : 'Thêm lịch học'}</span>
+              <span>{scheduleLoading ? 'Đang lưu...' : draftMode ? 'Thêm vào danh sách' : 'Thêm lịch học'}</span>
             </button>
           </div>
         </div>
