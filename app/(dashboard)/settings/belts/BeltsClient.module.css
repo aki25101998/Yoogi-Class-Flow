@@ -1,0 +1,379 @@
+/* ==========================================================================
+   BELTS SETTINGS — Aligned Grid & Template Picker
+   ========================================================================== */
+
+.page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.errorBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+
+.successBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-main);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  font-size: 0.875rem;
+}
+
+/* ── Fixed-column Grid for Razor-Straight Status Alignment ── */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  container-type: inline-size;
+}
+
+.listHeader,
+.beltRow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 132px 168px;
+  gap: 16px;
+  align-items: center;
+  padding: 0 20px;
+}
+
+.listHeader {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.headerCenter {
+  text-align: center;
+}
+
+.headerRight {
+  text-align: right;
+}
+
+.beltRow {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.beltRow:hover {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border-light));
+  background: var(--surface-hover);
+}
+
+.colOrder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.orderBadge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-hover);
+  border: 1px solid var(--border-light);
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.8125rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.colBelt {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.beltCapsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  line-height: 1.2;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  border-width: 1.5px;
+  border-style: solid;
+}
+
+.beltNameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stripeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.stripeBar {
+  width: 5px;
+  height: 18px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.colStatus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.colActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.btnDelete {
+  color: var(--danger-text) !important;
+}
+
+.btnDelete:not(:disabled):hover {
+  background: var(--danger-bg) !important;
+}
+
+/* ── Add / Edit Modal Helpers ── */
+.bulkForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bulkHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bulkLabel {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.bulkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulkInput {
+  flex: 1;
+}
+
+.removeRowBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ── Template Picker Modal ── */
+.templateSection {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.templateCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-xl);
+  border: 1.5px solid var(--border-light);
+  background: var(--surface-hover);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.templateCardActive {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.templateCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.templateTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.templateDesc {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.previewBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-light);
+  background: var(--surface);
+}
+
+.previewGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.previewChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-width: 1px;
+  border-style: solid;
+}
+
+.previewOrder {
+  opacity: 0.75;
+  font-size: 0.6875rem;
+}
+
+.modeGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modeLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-light);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.modeLabelActive {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.modeText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.modeTitle {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.modeHint {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+/* ── Responsive ── */
+@container (max-width: 44rem) {
+  .listHeader {
+    display: none;
+  }
+
+  .beltRow {
+    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-areas:
+      "order belt"
+      "status actions";
+    gap: 10px 12px;
+    padding: 12px 14px;
+  }
+
+  .colOrder {
+    grid-area: order;
+  }
+
+  .colBelt {
+    grid-area: belt;
+  }
+
+  .colStatus {
+    grid-area: status;
+    justify-content: flex-start;
+    grid-column: 1 / 2;
+    width: max-content;
+  }
+
+  .colActions {
+    grid-area: actions;
+    justify-content: flex-end;
+  }
+}

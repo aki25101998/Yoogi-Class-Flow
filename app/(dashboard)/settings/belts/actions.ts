@@ -3,6 +3,7 @@
 import { createClient } from '@/utils/supabase/server';
 import { getCurrentOrganizationContext } from '@/services/organization.service';
 import { revalidatePath } from 'next/cache';
+import { getBeltTemplate } from '@/constants/belt-templates';
 
 export async function getBeltsAction() {
   const context = await getCurrentOrganizationContext();
@@ -224,4 +225,106 @@ export async function deleteBeltAction(id: string) {
 
   revalidatePath('/settings/belts');
   return { success: true, deletedId: id, data: finalBelts };
+}
+
+export async function applyBeltTemplateAction(input: { templateKey: string; mode: 'append' | 'replace' }) {
+  const context = await getCurrentOrganizationContext();
+  if (!context || !context.organization) return { success: false, error: 'Access Denied' };
+
+  if (context.membership?.role !== 'admin' && context.membership?.role !== 'owner') {
+    return { success: false, error: 'Chỉ Admin hoặc Chủ sở hữu mới có quyền áp dụng mẫu cấp đai.' };
+  }
+
+  const template = getBeltTemplate(input.templateKey);
+  if (!template) {
+    return { success: false, error: 'Không tìm thấy mẫu cấp đai.' };
+  }
+
+  const supabase = await createClient();
+  const orgId = context.organization.id;
+  const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+
+  const { data: existingBelts, error: fetchError } = await supabase
+    .from('organization_belts')
+    .select('id, name, display_order')
+    .eq('organization_id', orgId)
+    .order('display_order', { ascending: true });
+
+  if (fetchError) {
+    return { success: false, error: fetchError.message };
+  }
+
+  const current = existingBelts || [];
+  let addedCount = 0;
+
+  if (input.mode === 'replace') {
+    const { count: usedCount, error: countError } = await supabase
+      .from('students')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', orgId)
+      .not('current_belt_id', 'is', null);
+
+    if (countError) {
+      return { success: false, error: countError.message };
+    }
+    if ((usedCount ?? 0) > 0) {
+      return {
+        success: false,
+        error: `Có ${usedCount} học viên đang gắn cấp đai hiện tại. Hãy chọn "Thêm cấp đai còn thiếu" để giữ an toàn dữ liệu học viên.`,
+      };
+    }
+
+    if (current.length > 0) {
+      const { error: deleteError } = await supabase
+        .from('organization_belts')
+        .delete()
+        .eq('organization_id', orgId);
+      if (deleteError) return { success: false, error: deleteError.message };
+    }
+
+    const rows = template.belts.map((name, idx) => ({
+      organization_id: orgId,
+      name,
+      display_order: idx + 1,
+      is_active: true,
+    }));
+
+    const { error: insertError } = await supabase.from('organization_belts').insert(rows);
+    if (insertError) return { success: false, error: insertError.message };
+    addedCount = rows.length;
+  } else {
+    const existingKeys = new Set(current.map((b) => normalize(b.name)));
+    const freshNames = template.belts.filter((name) => !existingKeys.has(normalize(name)));
+    const maxOrder = current.reduce((max, b) => Math.max(max, Number(b.display_order) || 0), 0);
+
+    if (freshNames.length > 0) {
+      const rows = freshNames.map((name, idx) => ({
+        organization_id: orgId,
+        name,
+        display_order: maxOrder + idx + 1,
+        is_active: true,
+      }));
+      const { error: insertError } = await supabase.from('organization_belts').insert(rows);
+      if (insertError) return { success: false, error: insertError.message };
+      addedCount = rows.length;
+    }
+  }
+
+  const { data: updatedBelts, error: reloadError } = await supabase
+    .from('organization_belts')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('display_order', { ascending: true })
+    .order('created_at', { ascending: true });
+
+  if (reloadError) return { success: false, error: reloadError.message };
+
+  revalidatePath('/settings/belts');
+  revalidatePath('/students');
+  return {
+    success: true,
+    data: updatedBelts || [],
+    addedCount,
+    templateName: template.name,
+  };
 }

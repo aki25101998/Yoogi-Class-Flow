@@ -1,6 +1,6 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 2.0.8<br>
+> **Phiên bản:** 2.0.9<br>
 > **Cập nhật lần cuối:** 2026-12-29<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
@@ -879,6 +879,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-12-29 | 2.0.6 | Chuẩn hóa `LoadingSkeleton` (CSS Modules thuần, hỗ trợ `title` và 3 biến thể `list`/`grid`/`dashboard`), sửa 5 file `loading.tsx` dùng Phantom Tailwind cũ (`attendance`, `coaches`, `finance`, `payroll`, `students`) và bổ sung `loading.tsx` cho toàn bộ 18 route dashboard còn thiếu cùng `/invite/[invitationId]`. |
 | 2026-12-29 | 2.0.7 | Bổ sung `organization_invitations.target_coach_id` và cập nhật `accept_invitation` (`056_link_coach_invitation.sql`) để khi mời email thật cho HLV chưa có tài khoản (tạo bởi AI/Excel), tài khoản đăng nhập sẽ tự gắn vào đúng hồ sơ cũ mà không tạo trùng hay mất lớp/lịch/công; sửa lỗi `User not found` trong `updateCoachFullProfile` (dùng `profiles.auth_user_id` thay vì `profiles.id`) và thêm mục **Gắn email & mời đăng nhập** ngay trong `CoachQuickProfileModal` cùng `target_coach_id` trên công cụ AI `invite_member`. |
 | 2026-12-30 | 2.0.8 | Tích hợp trực tiếp bộ chọn lịch học (`ClassScheduleManager` chế độ `draftMode`) ngay trong modal **Tạo lớp học mới** (`/training/[venueId]`) và mở rộng `addClassAction` nhận `initial_schedules` (tạo lớp → lưu lịch qua `save_recurring_schedule` → kích hoạt lớp, tự hoàn tác xóa lớp mới nếu lịch trùng/lỗi), đồng thời gộp cả lịch đang chọn dở khi bấm **Lưu**. |
+| 2026-12-31 | 2.0.9 | Thêm mẫu cấp đai **`Taekwondo`** (19 cấp đai tiêu chuẩn: Cấp 10 → Cấp 1 và Đẳng 1 → Đẳng 9) trong `constants/belt-templates.ts` kèm modal xem trước và `applyBeltTemplateAction` (hỗ trợ thêm cấp còn thiếu hoặc thay thế an toàn khi chưa có học viên gắn đai cũ); chuyển danh sách `/settings/belts` sang CSS Grid cố định cột (`BeltsClient.module.css`) để cột **`ĐANG DÙNG`** và nút thao tác luôn thẳng hàng tuyệt đối, đồng thời hiển thị số vạch đúng (`1/2/3 gạch`) và màu riêng cho `Đai đỏ đen`. |
 
 ---
 
