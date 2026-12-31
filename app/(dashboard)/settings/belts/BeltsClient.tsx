@@ -185,17 +185,29 @@ export default function BeltsClient({ initialBelts = [] }: { initialBelts?: any[
     if (!confirm('Bạn có chắc muốn xóa cấp đai này? Việc này có thể ảnh hưởng đến các học viên đang có đai này. Khuyên dùng: Chuyển trạng thái sang "Tạm ẩn".')) {
       return;
     }
+
+    // Optimistic removal + immediate renumber for instant UI feedback
+    const previousBelts = belts;
+    setNotice('');
     setDeletingId(id);
+    setBelts((prev) =>
+      prev
+        .filter((b) => b.id !== id)
+        .map((b, index) => ({ ...b, display_order: index + 1 })),
+    );
+
     try {
       const res = await deleteBeltAction(id);
       if (res.success && res.data) {
         setBelts(res.data);
         invalidateBeltCaches();
       } else {
+        setBelts(previousBelts);
         alert(res.error || 'Lỗi khi xóa');
       }
     } catch (err) {
       console.error(err);
+      setBelts(previousBelts);
       alert('Lỗi hệ thống khi xóa.');
     } finally {
       setDeletingId(null);

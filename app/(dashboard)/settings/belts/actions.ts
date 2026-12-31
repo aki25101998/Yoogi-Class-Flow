@@ -189,41 +189,48 @@ export async function deleteBeltAction(id: string) {
     return { success: false, error: 'Không thể xóa cấp đai. Lỗi hệ thống hoặc sai quyền.' };
   }
   
-  // Normalize remaining belts order
-  const { data: remainingBelts } = await supabase.from('organization_belts')
+  // Normalize remaining belts order in parallel (only rows whose order changed)
+  const { data: remainingBelts, error: fetchRemainingError } = await supabase
+    .from('organization_belts')
     .select('*')
     .eq('organization_id', orgId)
-    .order('display_order', { ascending: true });
+    .order('display_order', { ascending: true })
+    .order('created_at', { ascending: true });
 
-  let finalBelts = remainingBelts || [];
+  if (fetchRemainingError) {
+    console.error('deleteBeltAction fetch remaining error:', fetchRemainingError);
+    return { success: false, error: 'Đã xóa cấp đai nhưng không tải lại được danh sách.' };
+  }
 
-  if (remainingBelts) {
-    let needsReorder = false;
-    for (let i = 0; i < remainingBelts.length; i++) {
-      if (remainingBelts[i].display_order !== i + 1) {
-        needsReorder = true;
-        break;
-      }
-    }
-    
-    if (needsReorder) {
-      for (let i = 0; i < remainingBelts.length; i++) {
-        await supabase.from('organization_belts').update({ display_order: i + 1 }).eq('id', remainingBelts[i].id);
-      }
-      
-      // Fetch the updated belts after reordering
-      const { data: updatedRemainingBelts } = await supabase.from('organization_belts')
-        .select('*')
-        .eq('organization_id', orgId)
-        .order('display_order', { ascending: true });
-        
-      if (updatedRemainingBelts) {
-        finalBelts = updatedRemainingBelts;
-      }
+  const normalized = (remainingBelts || []).map((belt, index) => ({
+    ...belt,
+    nextOrder: index + 1,
+  }));
+  const changed = normalized.filter((belt) => belt.display_order !== belt.nextOrder);
+
+  if (changed.length > 0) {
+    const results = await Promise.all(
+      changed.map((belt) =>
+        supabase
+          .from('organization_belts')
+          .update({ display_order: belt.nextOrder })
+          .eq('id', belt.id)
+          .eq('organization_id', orgId),
+      ),
+    );
+    const failed = results.find((res) => res.error);
+    if (failed?.error) {
+      console.error('deleteBeltAction reorder error:', failed.error);
     }
   }
 
+  const finalBelts = normalized.map(({ nextOrder, ...belt }) => ({
+    ...belt,
+    display_order: nextOrder,
+  }));
+
   revalidatePath('/settings/belts');
+  revalidatePath('/students');
   return { success: true, deletedId: id, data: finalBelts };
 }
 

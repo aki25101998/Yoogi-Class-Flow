@@ -9,7 +9,7 @@ export const BELT_TEMPLATES: BeltTemplate[] = [
   {
     key: 'taekwondo',
     name: 'Taekwondo',
-    description: 'Hệ thống 19 cấp đai Taekwondo tiêu chuẩn (Cấp 10 → Cấp 1 và Đẳng 1 → Đẳng 9)',
+    description: 'Hệ thống 18 cấp đai Taekwondo (trắng, vàng, xanh lá, xanh dương, đỏ và đen 1–9 đẳng)',
     belts: [
       'Đai trắng 1 gạch (Cấp 10)',
       'Đai trắng 2 gạch (Cấp 9)',
@@ -20,7 +20,6 @@ export const BELT_TEMPLATES: BeltTemplate[] = [
       'Đai đỏ 1 gạch (Cấp 4)',
       'Đai đỏ 2 gạch (Cấp 3)',
       'Đai đỏ 3 gạch (Cấp 2)',
-      'Đai đỏ đen (Cấp 1)',
       'Đai đen 1 đẳng',
       'Đai đen 2 đẳng',
       'Đai đen 3 đẳng',
@@ -51,15 +50,6 @@ export function getBeltVisualStyle(beltName: string): BeltVisualStyle {
   const stripeMatch = lower.match(/(\d+)\s*gạch/);
   const stripeCount = stripeMatch ? Math.min(3, Math.max(1, Number(stripeMatch[1]))) : 1;
 
-  if (lower.includes('đỏ đen') || lower.includes('poom')) {
-    return {
-      bg: 'linear-gradient(90deg, #b91c1c 0%, #991b1b 52%, #0f172a 52%, #0f172a 100%)',
-      border: '#7f1d1d',
-      text: '#f8fafc',
-      stripe: '#f8fafc',
-      stripeCount: 1,
-    };
-  }
   if (lower.includes('trắng')) {
     return { bg: '#ffffff', border: '#cbd5e1', text: '#334155', stripe: '#94a3b8', stripeCount };
   }
