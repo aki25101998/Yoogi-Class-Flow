@@ -493,25 +493,29 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
                     </div>
                   </div>
 
-                  {/* Stats Chips: Coaches & Students */}
+                  {/* Stats Panel: Coaches, Students & Optional Tuition */}
                   <div className={styles.classCardStats}>
-                    <div className={styles.classStatChip}>
-                      <span className="material-icons-round" style={{ fontSize: 15, color: 'var(--primary)' }}>co_present</span>
-                      <span><strong>{cls.coaches ? cls.coaches.length : 0}</strong> HLV</span>
-                    </div>
-                    <div className={styles.classStatDivider} />
-                    <div className={styles.classStatChip}>
-                      <span className="material-icons-round" style={{ fontSize: 15, color: 'var(--accent-energy)' }}>groups</span>
-                      <span><strong>{cls.studentsCount}</strong> học viên</span>
+                    <div className={styles.classStatsRow}>
+                      <div className={styles.classStatChip}>
+                        <span className={`material-icons-round ${styles.classStatIconPrimary}`}>co_present</span>
+                        <span><strong>{cls.coaches ? cls.coaches.length : 0}</strong> HLV</span>
+                      </div>
+                      <div className={styles.classStatDivider} />
+                      <div className={styles.classStatChip}>
+                        <span className={`material-icons-round ${styles.classStatIconAccent}`}>groups</span>
+                        <span><strong>{cls.studentsCount}</strong> học viên</span>
+                      </div>
                     </div>
                     {Number(cls.default_tuition_fee) > 0 && (
-                      <>
-                        <div className={styles.classStatDivider} />
-                        <div className={styles.classStatChip} title="Học phí mặc định hàng tháng">
-                          <span className="material-icons-round" style={{ fontSize: 15, color: 'var(--success)' }}>payments</span>
-                          <span><strong>{new Intl.NumberFormat('vi-VN').format(cls.default_tuition_fee)}</strong> đ</span>
-                        </div>
-                      </>
+                      <div className={styles.classTuitionRow} title="Học phí mặc định hàng tháng">
+                        <span className={styles.classTuitionLabel}>
+                          <span className={`material-icons-round ${styles.classStatIconSuccess}`}>payments</span>
+                          Học phí
+                        </span>
+                        <span className={styles.classTuitionValue}>
+                          {new Intl.NumberFormat('vi-VN').format(cls.default_tuition_fee)} đ/tháng
+                        </span>
+                      </div>
                     )}
                   </div>
 
