@@ -142,36 +142,57 @@ export function useTrainingVenueDetails(organizationId: string | undefined, venu
       }
       
       let venueStudents: any[] = [];
-      
-      if (activeClassIds.length > 0) {
-        const { data: studentsData, error: studentsError } = await supabase
-          .from('class_students')
+
+      const { data: directStudentsData, error: studentsError } = await supabase
+        .from('students')
+        .select(`
+          id, name, nickname, dob, phone, parent_name, parent_phone, status,
+          organization_belts(id, name),
+          class_students(status, class_id, venue_classes(id, name, venue_id, status))
+        `)
+        .eq('organization_id', organizationId)
+        .eq('venue_id', venueId)
+        .order('name');
+
+      if (studentsError && studentsError.message.includes('nickname')) {
+        const retry = await supabase
+          .from('students')
           .select(`
-            status,
-            class_id,
-            venue_classes(name),
-            students(id, name, dob, phone, parent_name, parent_phone, status, organization_belts(id, name))
+            id, name, dob, phone, parent_name, parent_phone, status,
+            organization_belts(id, name),
+            class_students(status, class_id, venue_classes(id, name, venue_id, status))
           `)
-          .in('class_id', activeClassIds)
-          .eq('status', 'active');
-          
-        if (studentsError) {
-          studentsErrorState = studentsError;
-        } else if (studentsData) {
-          const uniqueStudentsMap = new Map();
-          studentsData.forEach((cs: any) => {
-            if (cs.students && cs.students.status === 'active') {
-              if (!uniqueStudentsMap.has(cs.students.id)) {
-                uniqueStudentsMap.set(cs.students.id, {
-                  ...cs.students,
-                  class_name: cs.venue_classes?.name,
-                  class_id: cs.class_id,
-                });
-              }
-            }
+          .eq('organization_id', organizationId)
+          .eq('venue_id', venueId)
+          .order('name');
+        if (retry.error) {
+          studentsErrorState = retry.error;
+        } else {
+          venueStudents = (retry.data || []).map((st: any) => {
+            const activeEnrollment = (st.class_students || []).find(
+              (cs: any) => cs.status === 'active' && cs.venue_classes?.venue_id === venueId,
+            );
+            return {
+              ...st,
+              nickname: '',
+              class_name: activeEnrollment?.venue_classes?.name,
+              class_id: activeEnrollment?.class_id,
+            };
           });
-          venueStudents = Array.from(uniqueStudentsMap.values());
         }
+      } else if (studentsError) {
+        studentsErrorState = studentsError;
+      } else if (directStudentsData) {
+        venueStudents = directStudentsData.map((st: any) => {
+          const activeEnrollment = (st.class_students || []).find(
+            (cs: any) => cs.status === 'active' && cs.venue_classes?.venue_id === venueId,
+          );
+          return {
+            ...st,
+            class_name: activeEnrollment?.venue_classes?.name,
+            class_id: activeEnrollment?.class_id,
+          };
+        });
       }
 
       return {

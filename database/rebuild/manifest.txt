@@ -56,3 +56,4 @@
 054_assistant_full_management.sql
 055_create_coach_profile_rpc.sql
 056_link_coach_invitation.sql
+057_student_nickname_and_excel_import.sql

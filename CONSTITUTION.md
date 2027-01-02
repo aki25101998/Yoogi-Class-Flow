@@ -1,6 +1,6 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 2.0.11<br>
+> **Phiên bản:** 2.0.12<br>
 > **Cập nhật lần cuối:** 2026-12-29<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
@@ -882,6 +882,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2026-12-31 | 2.0.9 | Thêm mẫu cấp đai **`Taekwondo`** (19 cấp đai tiêu chuẩn: Cấp 10 → Cấp 1 và Đẳng 1 → Đẳng 9) trong `constants/belt-templates.ts` kèm modal xem trước và `applyBeltTemplateAction` (hỗ trợ thêm cấp còn thiếu hoặc thay thế an toàn khi chưa có học viên gắn đai cũ); chuyển danh sách `/settings/belts` sang CSS Grid cố định cột (`BeltsClient.module.css`) để cột **`ĐANG DÙNG`** và nút thao tác luôn thẳng hàng tuyệt đối, đồng thời hiển thị số vạch đúng (`1/2/3 gạch`) và màu riêng cho `Đai đỏ đen`. |
 | 2026-12-31 | 2.0.10 | Bỏ `Đai đỏ đen (Cấp 1)` khỏi mẫu **`Taekwondo`** (còn 18 cấp đai); tối ưu tốc độ `deleteBeltAction` (chỉ cập nhật song song các dòng đổi `display_order` bằng `Promise.all` thay vì vòng lặp tuần tự N+1, bỏ query SELECT thừa) kèm xóa optimistic trên `BeltsClient` để phản hồi tức thì. |
 | 2027-01-02 | 2.0.11 | Bổ sung nhập nhanh học viên bằng file Excel (`ImportModal` + `VenueStudentsImportDef`) ngay trong trang Chi tiết cơ sở (`/training/[venueId]`): tự động gán `venue_name` theo đúng cơ sở đang mở (không cần nhập cột địa điểm trong Excel) và làm mới cache `students`/`student_kpi_stats`/`venues`/`dashboard`. |
+| 2027-01-02 | 2.0.12 | Thêm cột `students.nickname` và nâng cấp `import_students_batch` (`057_student_nickname_and_excel_import.sql`) hỗ trợ nhập `Nickname` và `Cấp đai` (tên đầy đủ hoặc số cấp `8`, `9`, `10` → `(Cấp N)`); bỏ `Email`, `Địa chỉ`, `Ghi chú` khỏi mẫu nhập/xuất Excel học viên; sửa `ImportEngine.parseDate` chuyển đúng ngày serial Excel (`43592`) sang ISO; sửa `useTrainingVenueDetails` truy vấn trực tiếp học viên theo `venue_id` để học viên mới nhập (chưa xếp lớp) hiển thị ngay tại cơ sở. |
 
 ---
 

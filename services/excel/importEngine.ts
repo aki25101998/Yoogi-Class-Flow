@@ -51,23 +51,26 @@ function matchColumn(header: string, defs: FieldDefinition[]): string | null {
 }
 
 function parseDate(val: any): string | null {
-  if (!val) return null;
-  if (typeof val === 'number') {
-    // Excel date serial
-    const date = new Date((val - (25567 + 2)) * 86400 * 1000); // 25567 is offset, +2 for excel leap year bug
-    if (isNaN(date.getTime())) return null;
-    return date.toISOString().split('T')[0];
+  if (!val && val !== 0) return null;
+  const serial = typeof val === 'number'
+    ? val
+    : (typeof val === 'string' && /^\d{4,6}(\.\d+)?$/.test(val.trim()) ? Number(val.trim()) : NaN);
+  if (!Number.isNaN(serial) && serial > 0 && serial < 100000) {
+    // Excel 1900 serial epoch (UTC to avoid timezone off-by-one day shifts)
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400 * 1000);
+    if (!Number.isNaN(date.getTime())) {
+      return date.toISOString().split('T')[0];
+    }
   }
-  
+
   if (typeof val === 'string') {
-    // Try DD/MM/YYYY
-    let parts = val.split(/[\/\-]/);
+    const trimmed = val.trim();
+    const parts = trimmed.split(/[\/\-]/);
     if (parts.length === 3) {
       if (parts[0].length === 4) {
-        // YYYY-MM-DD
         return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-      } else {
-        // DD/MM/YYYY or D/M/YYYY
+      }
+      if (parts[2].length === 4) {
         return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
       }
     }

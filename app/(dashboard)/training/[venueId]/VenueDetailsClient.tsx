@@ -51,7 +51,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
-  const [studentForm, setStudentForm] = useState({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
+  const [studentForm, setStudentForm] = useState({ name: '', nickname: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -67,7 +67,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
     setClassForm({ name: '', status: 'active', default_tuition_fee: 0 });
     setDraftSchedules([]);
     setPendingDraft({ days_of_week: [], start_time: '18:00', end_time: '19:30' });
-    setStudentForm({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
+    setStudentForm({ name: '', nickname: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
     setIsClassModalOpen(false);
     setIsDeleteConfirmOpen(false);
     setIsStudentModalOpen(false);
@@ -250,6 +250,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
     setEditingStudentId(student.id);
     setStudentForm({
       name: student.name || '',
+      nickname: student.nickname || '',
       phone: student.phone || '',
       parent_name: student.parent_name || '',
       parent_phone: student.parent_phone || '',
@@ -587,7 +588,10 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
               <TableBody>
                 {students.map((student: any) => (
                   <TableRow key={student.id}>
-                    <TableCell className="font-medium text-main">{student.name}</TableCell>
+                    <TableCell className="font-medium text-main">
+                      {student.name}
+                      {student.nickname ? <span className="text-sm text-secondary"> ({student.nickname})</span> : null}
+                    </TableCell>
                     <TableCell>{new Date(student.dob).toLocaleDateString('vi-VN')}</TableCell>
                     <TableCell>
                       <div className="flex flex-col">
@@ -817,6 +821,12 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
               required
               value={studentForm.name}
               onChange={e => setStudentForm({ ...studentForm, name: e.target.value })}
+            />
+            <Input
+              label="Nickname"
+              placeholder="Tên gọi ở nhà / biệt danh (tùy chọn)"
+              value={studentForm.nickname}
+              onChange={e => setStudentForm({ ...studentForm, nickname: e.target.value })}
             />
             <Input
               label="Ngày sinh *"

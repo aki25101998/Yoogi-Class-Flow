@@ -516,6 +516,50 @@ test('the migration manifest rebuilds and records each coach independently', asy
       [otherOrg, placeholderB.coach_id],
     )).rows[0].c;
     assert.equal(coachesNamedMulti, 1);
+
+    // Verify 057_student_nickname_and_excel_import.sql: imports nickname and resolves belt_name
+    // both by exact name and numeric level ("8" -> "(Cấp 8)"), rejecting unknown belts cleanly.
+    const nextOrder = (await db.query(
+      `SELECT COALESCE(MAX(display_order), 0)::int + 1 AS n FROM public.organization_belts WHERE organization_id = $1`,
+      [otherOrg],
+    )).rows[0].n;
+    await db.query(
+      `INSERT INTO public.organization_belts (organization_id, name, display_order)
+       VALUES ($1, 'Đai trắng 3 gạch (Cấp 8)', $2), ($1, 'Đai vàng (Cấp 7)', $3)`,
+      [otherOrg, nextOrder, nextOrder + 1],
+    );
+    await db.exec('SET ROLE authenticated');
+    await setActor({ auth: owner.auth_user_id });
+    const importRes = (await db.query(
+      `SELECT public.import_students_batch($1, $2::jsonb, 'Test import') AS r`,
+      [otherOrg, JSON.stringify([
+        { name: 'Trần Khôi Nguyên', nickname: 'Sóc', gender: 'Nam', dob: '2019-01-15', belt_name: '8', venue_name: 'Other venue' },
+        { name: 'Nguyễn Ngọc Nam Phương', nickname: 'Suri', gender: 'Nữ', dob: '2020-03-17', belt_name: 'Đai vàng (Cấp 7)', venue_name: 'Other venue' },
+      ])],
+    )).rows[0].r;
+    assert.equal(importRes.success, true, importRes.error);
+    assert.equal(importRes.count, 2);
+
+    const badBeltRes = (await db.query(
+      `SELECT public.import_students_batch($1, $2::jsonb, 'Bad belt') AS r`,
+      [otherOrg, JSON.stringify([
+        { name: 'Invalid Belt', dob: '2020-01-01', belt_name: 'Đai tím không tồn tại', venue_name: 'Other venue' },
+      ])],
+    )).rows[0].r;
+    assert.equal(badBeltRes.success, false);
+    assert.match(badBeltRes.error, /cấp đai/i);
+
+    await db.exec('RESET ROLE');
+    const importedRows = (await db.query(
+      `SELECT s.name, s.nickname, b.name AS belt_name FROM public.students s
+       LEFT JOIN public.organization_belts b ON b.id = s.current_belt_id
+       WHERE s.organization_id = $1 ORDER BY s.name`,
+      [otherOrg],
+    )).rows;
+    assert.deepEqual(importedRows, [
+      { name: 'Nguyễn Ngọc Nam Phương', nickname: 'Suri', belt_name: 'Đai vàng (Cấp 7)' },
+      { name: 'Trần Khôi Nguyên', nickname: 'Sóc', belt_name: 'Đai trắng 3 gạch (Cấp 8)' },
+    ]);
   } finally {
     await db.close();
   }

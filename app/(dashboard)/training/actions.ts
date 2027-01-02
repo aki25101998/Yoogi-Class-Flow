@@ -449,7 +449,7 @@ export async function deleteClassAction(id: string) {
 
 // --- STUDENTS ---
 
-export async function addStudentAction(data: { name: string; phone?: string; parent_name?: string; parent_phone?: string; dob: string; current_belt_id?: string | null; venue_id: string; class_id?: string }) {
+export async function addStudentAction(data: { name: string; nickname?: string; phone?: string; parent_name?: string; parent_phone?: string; dob: string; current_belt_id?: string | null; venue_id: string; class_id?: string }) {
   const context = await getCurrentOrganizationContext();
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
@@ -499,6 +499,7 @@ export async function addStudentAction(data: { name: string; phone?: string; par
   const { data: newStudent, error } = await supabase.from('students').insert({
     organization_id: orgId,
     name: data.name.trim(),
+    nickname: (data.nickname || '').trim(),
     phone: data.phone,
     parent_name: data.parent_name,
     parent_phone: data.parent_phone,
@@ -527,6 +528,7 @@ export async function updateStudentAction(
   id: string,
   data: {
     name: string;
+    nickname?: string;
     phone?: string;
     parent_name?: string;
     parent_phone?: string;

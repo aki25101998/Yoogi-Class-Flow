@@ -15,6 +15,39 @@ export const StudentsImportDef: ImportDefinition = {
       aliases: ['Tên', 'Tên học viên', 'Tên bé', 'Name', 'Full Name', 'Student Name']
     },
     {
+      key: 'nickname',
+      label: 'Nickname',
+      type: 'string',
+      aliases: ['Nick name', 'Tên gọi', 'Biệt danh', 'Tên ở nhà', 'Tên thường gọi']
+    },
+    {
+      key: 'gender',
+      label: 'Giới tính',
+      type: 'enum',
+      enumValues: ['Nam', 'Nữ', 'Khác', 'Male', 'Female', 'Other'],
+      aliases: ['Giới tính bé', 'Sex']
+    },
+    {
+      key: 'dob',
+      label: 'Ngày sinh',
+      type: 'date',
+      required: true,
+      aliases: ['DOB', 'Date of Birth', 'Birth Date', 'Ngày sinh bé']
+    },
+    {
+      key: 'belt_name',
+      label: 'Cấp đai',
+      type: 'string',
+      aliases: ['Đai', 'Đai hiện tại', 'Cấp bậc', 'Belt', 'Rank', 'Cấp']
+    },
+    {
+      key: 'venue_name',
+      label: 'Tên địa điểm học',
+      type: 'string',
+      required: true,
+      aliases: ['Địa điểm học', 'Cơ sở', 'Venue', 'Chi nhánh']
+    },
+    {
       key: 'phone',
       label: 'Số điện thoại',
       type: 'phone',
@@ -30,44 +63,6 @@ export const StudentsImportDef: ImportDefinition = {
       key: 'parent_phone',
       label: 'SĐT phụ huynh',
       type: 'phone',
-    },
-    {
-      key: 'dob',
-      label: 'Ngày sinh',
-      type: 'date',
-      required: true,
-      aliases: ['DOB', 'Date of Birth', 'Birth Date', 'Ngày sinh bé']
-    },
-    {
-      key: 'venue_name',
-      label: 'Tên địa điểm học',
-      type: 'string',
-      required: true,
-      aliases: ['Địa điểm học', 'Cơ sở', 'Venue', 'Chi nhánh']
-    },
-    {
-      key: 'gender',
-      label: 'Giới tính',
-      type: 'enum',
-      enumValues: ['Nam', 'Nữ', 'Khác', 'Male', 'Female', 'Other'],
-      aliases: ['Giới tính bé', 'Sex']
-    },
-    {
-      key: 'email',
-      label: 'Email',
-      type: 'email'
-    },
-    {
-      key: 'address',
-      label: 'Địa chỉ',
-      type: 'string',
-      aliases: ['Address']
-    },
-    {
-      key: 'note',
-      label: 'Ghi chú',
-      type: 'string',
-      aliases: ['Notes']
     },
     {
       key: 'external_id',
@@ -88,11 +83,11 @@ export const StudentsExportDef: ExportDefinition = {
   filenamePrefix: 'Hoc_Vien',
   columns: [
     { key: 'name', label: 'Họ tên' },
-    { key: 'phone', label: 'Số điện thoại' },
-    { key: 'dob', label: 'Ngày sinh' },
+    { key: 'nickname', label: 'Nickname' },
     { key: 'gender', label: 'Giới tính' },
-    { key: 'address', label: 'Địa chỉ' },
-    { key: 'email', label: 'Email' },
+    { key: 'dob', label: 'Ngày sinh' },
+    { key: 'belt_name', label: 'Cấp đai', format: (_v, row) => row?.organization_belts?.name || row?.belt_name || '' },
+    { key: 'phone', label: 'Số điện thoại' },
     { key: 'parent_name', label: 'Tên phụ huynh' },
     { key: 'parent_phone', label: 'SĐT phụ huynh' },
     { key: 'status', label: 'Trạng thái', format: (v) => v === 'active' ? 'Đang học' : 'Đã nghỉ' },
