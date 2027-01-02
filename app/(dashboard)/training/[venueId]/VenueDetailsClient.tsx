@@ -9,6 +9,7 @@ import { useTrainingVenueDetails, useTrainingFormLookups } from '@/hooks/useTrai
 import { addClassAction, updateClassAction, deleteClassAction, addStudentAction, updateStudentAction, importStudentsBatchAction } from '../actions';
 import { VenueStudentsImportDef } from '@/services/excel/definitions/students.def';
 import ClassScheduleManager, { formatDayOfWeek, type DraftScheduleItem } from '@/app/(dashboard)/classes/components/ClassScheduleManager';
+import { QuickEnrollModal } from '../components/QuickEnrollModal';
 
 const ImportModal = dynamic(
   () => import('@/app/components/excel/ImportModal').then((mod) => mod.ImportModal),
@@ -50,6 +51,8 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   // Student Modal State
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showQuickEnroll, setShowQuickEnroll] = useState(false);
+  const [enrollSuccessMsg, setEnrollSuccessMsg] = useState('');
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [studentForm, setStudentForm] = useState({ name: '', nickname: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
 
@@ -316,6 +319,8 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const activeClassesCount = classes.filter((c: any) => c.status === 'active').length;
   const students = venue.students || [];
   const totalStudents = students.length;
+  const activeVenueClasses = classes.filter((c: any) => c.status === 'active');
+  const unenrolledCount = students.filter((s: any) => (s.status || 'active') === 'active' && !s.class_id).length;
 
   const assignedCoachesSet = new Set<string>();
   classes.forEach((c: any) => {
@@ -548,9 +553,45 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           ═══════════════════════════════════════════════════════ */}
       <div>
         <div className={styles.sectionHeader}>
-          <span className={styles.sectionTitle}>Học viên tại địa điểm</span>
-          <span className={styles.sectionCount}>{students.length} học viên</span>
+          <div className={styles.sectionHeaderLeft}>
+            <span className={styles.sectionTitle}>Học viên tại địa điểm</span>
+            <span className={styles.sectionCount}>{students.length} học viên</span>
+          </div>
+          {isAdminOrOwner && students.length > 0 && (
+            <div className={styles.sectionHeaderRight}>
+              <Button
+                type="button"
+                variant={unenrolledCount > 0 ? 'primary' : 'outline'}
+                size="sm"
+                disabled={activeVenueClasses.length === 0}
+                title={activeVenueClasses.length === 0 ? 'Cần có ít nhất 1 lớp đang hoạt động để xếp lớp' : 'Chọn nhiều học viên để xếp nhanh vào lớp học'}
+                onClick={() => {
+                  setEnrollSuccessMsg('');
+                  setShowQuickEnroll(true);
+                }}
+                leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>group_add</span>}
+              >
+                {unenrolledCount > 0 ? `Xếp lớp nhanh (${unenrolledCount})` : 'Xếp lớp nhanh'}
+              </Button>
+            </div>
+          )}
         </div>
+        {enrollSuccessMsg && (
+          <div className={styles.successBanner}>
+            <span className={styles.successBannerText}>
+              <span className="material-icons-round" style={{ fontSize: 18 }}>check_circle</span>
+              <span>{enrollSuccessMsg}</span>
+            </span>
+            <button
+              type="button"
+              className={styles.successBannerClose}
+              onClick={() => setEnrollSuccessMsg('')}
+              aria-label="Đóng thông báo"
+            >
+              <span className="material-icons-round" style={{ fontSize: 18 }}>close</span>
+            </button>
+          </div>
+        )}
         {venue.studentsError ? (
           <div className={styles.errorBar}>
             <span className={`material-icons-round ${styles.errorBarIcon}`}>error_outline</span>
@@ -881,6 +922,23 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           <Button type="submit" form="student-form" isLoading={loading} variant="primary">Lưu</Button>
         </ModalFooter>
       </Modal>
+
+      {showQuickEnroll && (
+        <QuickEnrollModal
+          isOpen={showQuickEnroll}
+          onClose={() => setShowQuickEnroll(false)}
+          classes={activeVenueClasses.map((c: any) => ({ id: c.id, name: c.name }))}
+          students={students}
+          onSuccess={({ count, className }) => {
+            setShowQuickEnroll(false);
+            setEnrollSuccessMsg(`Đã xếp ${count} học viên vào lớp ${className}.`);
+            handleSuccess();
+            queryClient.invalidateQueries({ queryKey: ['students', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['student_kpi_stats', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['venues', organizationId] });
+          }}
+        />
+      )}
 
       {showImport && (
         <ImportModal

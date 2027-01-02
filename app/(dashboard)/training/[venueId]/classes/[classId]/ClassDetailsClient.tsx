@@ -5,8 +5,9 @@ import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardContext } from '../../../../DashboardProvider';
-import { useTrainingClassDetails, useTrainingFormLookups } from '@/hooks/useTrainingManagement';
+import { useTrainingClassDetails, useTrainingVenueDetails, useTrainingFormLookups } from '@/hooks/useTrainingManagement';
 import { addStudentAction, updateStudentAction, unenrollStudentAction, importStudentsBatchAction } from '../../../actions';
+import { QuickEnrollModal } from '../../../components/QuickEnrollModal';
 import { assignCoachAction, removeCoachAction, changeCoachRoleAction } from '../../../../classes/actions';
 import dynamic from 'next/dynamic';
 
@@ -32,6 +33,7 @@ export default function ClassDetailsClient({ venueId, classId }: { venueId: stri
   const isAdminOrOwner = currentUserRole === 'admin' || currentUserRole === 'owner';
 
   const { classDetails, isClassLoading } = useTrainingClassDetails(organizationId, venueId, classId);
+  const { venue: venueDetails } = useTrainingVenueDetails(organizationId, venueId);
   const { activeBelts, activeClassesForVenue, activeCoaches } = useTrainingFormLookups(organizationId, venueId);
   
   const queryClient = useQueryClient();
@@ -39,6 +41,8 @@ export default function ClassDetailsClient({ venueId, classId }: { venueId: stri
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [showQuickEnroll, setShowQuickEnroll] = useState(false);
+  const [enrollSuccessMsg, setEnrollSuccessMsg] = useState('');
   const [studentForm, setStudentForm] = useState({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: classId });
 
   const [error, setError] = useState('');
@@ -234,6 +238,25 @@ export default function ClassDetailsClient({ venueId, classId }: { venueId: stri
         )}
       />
 
+      {showQuickEnroll && (
+        <QuickEnrollModal
+          isOpen={showQuickEnroll}
+          onClose={() => setShowQuickEnroll(false)}
+          classes={activeClassesForVenue.map((c: any) => ({ id: c.id, name: c.name }))}
+          students={venueDetails?.students || []}
+          lockedClassId={classId}
+          lockedClassName={classDetails.name}
+          onSuccess={({ count, className }) => {
+            setShowQuickEnroll(false);
+            setEnrollSuccessMsg(`Đã thêm ${count} học viên vào lớp ${className}.`);
+            handleSuccess();
+            queryClient.invalidateQueries({ queryKey: ['students', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['student_kpi_stats', organizationId] });
+            queryClient.invalidateQueries({ queryKey: ['venues', organizationId] });
+          }}
+        />
+      )}
+
       {showImport && (
         <ImportModal
           isOpen={showImport}
@@ -333,9 +356,56 @@ export default function ClassDetailsClient({ venueId, classId }: { venueId: stri
 
       <div className={styles.listContainer}>
         <div className={styles.sectionHeader}>
-          <h3 className={styles.sectionTitle}>Danh sách học viên</h3>
-          <span className={styles.sectionCount}>{activeStudents.length} học viên</span>
+          <div className="flex items-center gap-3">
+            <h3 className={styles.sectionTitle}>Danh sách học viên</h3>
+            <span className={styles.sectionCount}>{activeStudents.length} học viên</span>
+          </div>
+          {isAdminOrOwner && (venueDetails?.students?.length || 0) > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setEnrollSuccessMsg('');
+                setShowQuickEnroll(true);
+              }}
+              leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>group_add</span>}
+            >
+              Thêm nhanh từ cơ sở
+            </Button>
+          )}
         </div>
+        {enrollSuccessMsg && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '10px 14px',
+              marginBottom: 12,
+              borderRadius: 12,
+              background: 'color-mix(in srgb, var(--success) 10%, var(--surface))',
+              border: '1px solid color-mix(in srgb, var(--success) 30%, transparent)',
+              color: 'var(--success-text, var(--success))',
+              fontSize: '0.875rem',
+              fontWeight: 500,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <span className="material-icons-round" style={{ fontSize: 18 }}>check_circle</span>
+              {enrollSuccessMsg}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEnrollSuccessMsg('')}
+              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 2 }}
+              aria-label="Đóng thông báo"
+            >
+              <span className="material-icons-round" style={{ fontSize: 18 }}>close</span>
+            </button>
+          </div>
+        )}
         <Card>
           <div className="overflow-x-auto">
             <Table>

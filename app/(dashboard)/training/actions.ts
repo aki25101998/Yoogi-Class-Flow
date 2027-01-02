@@ -647,6 +647,92 @@ export async function unenrollStudentAction(studentId: string, classId: string) 
   return { success: true };
 }
 
+export async function bulkEnrollStudentsAction(classId: string, studentIds: string[]) {
+  const context = await getCurrentOrganizationContext();
+  if (!context || !context.organization) return { success: false, error: 'Access Denied' };
+
+  if (context.membership?.role !== 'owner' && context.membership?.role !== 'admin') {
+    return { success: false, error: 'Chỉ Admin hoặc Chủ sở hữu mới có quyền xếp lớp hàng loạt.' };
+  }
+
+  const uniqueStudentIds = Array.from(new Set(studentIds.filter((id) => typeof id === 'string' && id.trim().length > 0)));
+  if (!classId || uniqueStudentIds.length === 0) {
+    return { success: false, error: 'Vui lòng chọn lớp học và ít nhất một học viên.' };
+  }
+
+  const supabase = await createClient();
+  const orgId = context.organization.id;
+
+  const { data: classData, error: classError } = await supabase
+    .from('venue_classes')
+    .select('id, name, venue_id, status')
+    .eq('id', classId)
+    .eq('organization_id', orgId)
+    .maybeSingle();
+
+  if (classError || !classData) {
+    return { success: false, error: 'Lớp học không tồn tại hoặc không thuộc tổ chức hiện tại.' };
+  }
+  if (classData.status !== 'active') {
+    return { success: false, error: 'Không thể xếp học viên vào lớp đã ngừng hoạt động.' };
+  }
+
+  const { data: validStudents, error: studentsError } = await supabase
+    .from('students')
+    .select('id')
+    .eq('organization_id', orgId)
+    .eq('venue_id', classData.venue_id)
+    .in('id', uniqueStudentIds);
+
+  if (studentsError) {
+    return { success: false, error: studentsError.message };
+  }
+
+  const validIds = (validStudents || []).map((s) => s.id);
+  if (validIds.length === 0) {
+    return { success: false, error: 'Không tìm thấy học viên hợp lệ tại cơ sở này.' };
+  }
+
+  // Enforce the 1-active-class rule consistently with updateStudentAction:
+  // mark any active enrollment in a DIFFERENT class as dropped before activating this class.
+  const { error: dropError } = await supabase
+    .from('class_students')
+    .update({ status: 'dropped' })
+    .eq('organization_id', orgId)
+    .eq('status', 'active')
+    .neq('class_id', classId)
+    .in('student_id', validIds);
+
+  if (dropError) {
+    return { success: false, error: dropError.message };
+  }
+
+  const rows = validIds.map((studentId) => ({
+    organization_id: orgId,
+    class_id: classId,
+    student_id: studentId,
+    status: 'active',
+  }));
+
+  const { error: upsertError } = await supabase
+    .from('class_students')
+    .upsert(rows, { onConflict: 'class_id,student_id' });
+
+  if (upsertError) {
+    return { success: false, error: upsertError.message };
+  }
+
+  revalidatePath('/training');
+  revalidatePath(`/training/${classData.venue_id}`);
+  revalidatePath(`/training/${classData.venue_id}/classes/${classId}`);
+  revalidatePath('/students');
+  revalidatePath('/dashboard');
+  revalidatePath('/attendance');
+  revalidatePath('/tuition');
+
+  return { success: true, count: validIds.length, className: classData.name };
+}
+
 export async function importStudentsBatchAction(students: any[]) {
   const context = await getCurrentOrganizationContext();
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };

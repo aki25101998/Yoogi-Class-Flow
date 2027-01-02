@@ -1,6 +1,6 @@
 # 📜 HIẾN PHÁP DỰ ÁN — YOOGI CLASS FLOW
 
-> **Phiên bản:** 2.0.15<br>
+> **Phiên bản:** 2.0.16<br>
 > **Cập nhật lần cuối:** 2026-12-29<br>
 > **Mục đích:** Đây là tài liệu gốc, bất khả xâm phạm. Mọi thay đổi code PHẢI tuân thủ các quy tắc trong file này. Khi có tính năng mới, file này PHẢI được cập nhật đồng thời.
 
@@ -886,6 +886,7 @@ useDashboardStats.ts — Dashboard statistics
 | 2027-01-02 | 2.0.13 | Tinh gọn file Excel mẫu (`ImportModal.downloadTemplate` chuyển sang `aoa_to_sheet([headers])` để bỏ dòng gợi ý `Nam, Nữ, Khác, Male, Female, Other` ở cột Giới tính) và bỏ cột `Tên phụ huynh` khỏi mẫu nhập/xuất Excel học viên (`students.def.ts`). |
 | 2027-01-02 | 2.0.14 | Đổi nhãn `Mã học viên (External ID)` thành `Mã học viên` (giữ tên cũ trong `aliases` để tương thích file đã tải) trong `students.def.ts`; sửa `ImportEngine.normalizeHeader` bỏ ký tự `*` để nhận diện đúng các cột bắt buộc (`Họ tên *`, `Ngày sinh *`, `Tên địa điểm học *`). |
 | 2027-01-02 | 2.0.15 | Tái bố cục thẻ lớp học tại `/training/[venueId]` (`VenueDetails.module.css`, `VenueDetailsClient.tsx`): mở rộng chiều rộng thẻ (`minmax(280px, 360px)`), tách rõ hàng sĩ số (`HLV` | `học viên`) và hàng `Học phí` mặc định bên dưới kèm `white-space: nowrap` và `tabular-nums`, loại bỏ triệt để tình trạng chữ chen chúc/xuống dòng lẻ. |
+| 2027-01-02 | 2.0.16 | Bổ sung tính năng **Xếp lớp nhanh** hàng loạt (`QuickEnrollModal` + `bulkEnrollStudentsAction` upsert `class_students` theo `UNIQUE(class_id, student_id)` và giữ quy tắc 1 lớp hoạt động): tích hợp tại mục **Học viên tại địa điểm** (`/training/[venueId]`) và nút **Thêm nhanh từ cơ sở** trong trang chi tiết lớp (`/training/[venueId]/classes/[classId]`), hỗ trợ lọc `Chưa xếp lớp` / `Đang ở lớp khác` / `Tất cả`, tìm kiếm theo tên/nickname/SĐT/cấp đai và chọn tất cả 1-chạm. |
 
 ---
 
