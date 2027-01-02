@@ -32,7 +32,7 @@ export interface ProcessedRow {
 }
 
 function normalizeHeader(header: string): string {
-  return header.toLowerCase().replace(/[\s_]+/g, '').trim();
+  return String(header ?? '').toLowerCase().replace(/[\s_*]+/g, '').trim();
 }
 
 function matchColumn(header: string, defs: FieldDefinition[]): string | null {

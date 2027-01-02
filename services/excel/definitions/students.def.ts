@@ -60,9 +60,9 @@ export const StudentsImportDef: ImportDefinition = {
     },
     {
       key: 'external_id',
-      label: 'Mã học viên (External ID)',
+      label: 'Mã học viên',
       type: 'string',
-      aliases: ['Mã HV', 'ID', 'Student ID']
+      aliases: ['Mã học viên (External ID)', 'Mã HV', 'ID', 'Student ID']
     }
   ]
 };
