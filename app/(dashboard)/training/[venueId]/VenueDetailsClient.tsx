@@ -1,12 +1,19 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { NavigationLink as Link } from '@/app/components/ui/NavigationLink';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDashboardContext } from '../../DashboardProvider';
 import { useTrainingVenueDetails, useTrainingFormLookups } from '@/hooks/useTrainingManagement';
-import { addClassAction, updateClassAction, deleteClassAction, addStudentAction, updateStudentAction } from '../actions';
+import { addClassAction, updateClassAction, deleteClassAction, addStudentAction, updateStudentAction, importStudentsBatchAction } from '../actions';
+import { VenueStudentsImportDef } from '@/services/excel/definitions/students.def';
 import ClassScheduleManager, { formatDayOfWeek, type DraftScheduleItem } from '@/app/(dashboard)/classes/components/ClassScheduleManager';
+
+const ImportModal = dynamic(
+  () => import('@/app/components/excel/ImportModal').then((mod) => mod.ImportModal),
+  { ssr: false },
+);
 
 import { Button } from '@/app/components/ui/Button';
 import { Input, Select } from '@/app/components/ui/Input';
@@ -23,7 +30,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
 
   const { venue, isVenueLoading, venueError } = useTrainingVenueDetails(organizationId, venueId);
   const { activeCoaches, activeBelts, activeClassesForVenue } = useTrainingFormLookups(organizationId, venueId);
-  
+
   const queryClient = useQueryClient();
 
   // Class Modal State
@@ -42,6 +49,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
 
   // Student Modal State
   const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [studentForm, setStudentForm] = useState({ name: '', phone: '', parent_name: '', parent_phone: '', dob: '', current_belt_id: '', class_id: '' });
 
@@ -119,14 +127,14 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
     e.preventDefault();
     if (!isAdminOrOwner) return;
     setError('');
-    
+
     if (!classForm.name.trim()) {
       setError('Vui lòng nhập tên lớp học');
       return;
     }
 
     setLoading(true);
-    
+
     try {
       const payload = {
         ...classForm,
@@ -195,7 +203,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
   const handleStudentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    
+
     if (!studentForm.name.trim()) {
       setError('Vui lòng nhập họ tên học viên');
       return;
@@ -342,15 +350,23 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
         </div>
         {isAdminOrOwner && (
           <div className={styles.pageHeaderActions}>
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowImport(true)}
+              leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>upload_file</span>}
+            >
+              Nhập Excel
+            </Button>
+            <Button
+              variant="outline"
               size="sm"
               onClick={() => setIsStudentModalOpen(true)}
               leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>person_add</span>}
             >
               Thêm Học Viên
             </Button>
-            <Button 
+            <Button
               size="sm"
               onClick={() => setIsClassModalOpen(true)}
               leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>add_circle</span>}
@@ -439,12 +455,12 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
         ) : (
           <div className={styles.classGrid}>
             {classes.map((cls: any) => {
-              const activeSchedules = (cls.schedules || []).filter((s:any) => s.status === 'active');
+              const activeSchedules = (cls.schedules || []).filter((s: any) => s.status === 'active');
               const isNoSchedule = cls.status === 'active' && activeSchedules.length === 0;
 
               let scheduleStr = 'Chưa xếp lịch học';
               if (activeSchedules.length > 0) {
-                const days = activeSchedules.map((s:any) => formatDayOfWeek(s.day_of_week)).filter(Boolean);
+                const days = activeSchedules.map((s: any) => formatDayOfWeek(s.day_of_week)).filter(Boolean);
                 const uniqueDays = Array.from(new Set(days));
                 scheduleStr = uniqueDays.length > 0 ? uniqueDays.join(', ') : `${activeSchedules.length} buổi / tuần`;
               }
@@ -456,11 +472,10 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
                     <div className={styles.classIconBadge}>
                       <span className="material-icons-round" style={{ fontSize: 18 }}>sports_martial_arts</span>
                     </div>
-                    <span className={`${styles.classStatusBadge} ${
-                      cls.status === 'active' 
-                        ? (isNoSchedule ? styles.statusWarning : styles.statusActive) 
+                    <span className={`${styles.classStatusBadge} ${cls.status === 'active'
+                        ? (isNoSchedule ? styles.statusWarning : styles.statusActive)
                         : styles.statusInactive
-                    }`}>
+                      }`}>
                       <span className={styles.classStatusDot} />
                       {cls.status === 'active' ? (isNoSchedule ? 'Thiếu lịch học' : 'Hoạt động') : 'Đã đóng'}
                     </span>
@@ -506,7 +521,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
                       <span className={`material-icons-round ${styles.btnClassArrow}`}>arrow_forward</span>
                     </Link>
                     {isAdminOrOwner && (
-                      <button 
+                      <button
                         type="button"
                         className={styles.btnClassEdit}
                         onClick={() => handleEditClass(cls)}
@@ -540,7 +555,20 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           <div className={styles.emptyCompact}>
             <span className={`material-icons-round ${styles.emptyIcon}`}>people</span>
             <div className={styles.emptyTitle}>Chưa có học viên nào tại địa điểm này</div>
-            <div className={styles.emptyDesc}>Bấm &apos;Thêm Học Viên&apos; để ghi danh học viên mới.</div>
+            <div className={styles.emptyDesc}>Bấm &apos;Thêm Học Viên&apos; hoặc nhập hàng loạt từ file Excel.</div>
+            {isAdminOrOwner && (
+              <div style={{ marginTop: 14 }}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowImport(true)}
+                  leftIcon={<span className="material-icons-round" style={{ fontSize: 18 }}>upload_file</span>}
+                >
+                  Nhập nhanh từ Excel
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <TableContainer>
@@ -584,8 +612,8 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
                     {isAdminOrOwner && (
                       <TableCell>
                         <div className="flex justify-end">
-                          <Button 
-                            variant="ghost" 
+                          <Button
+                            variant="ghost"
                             size="sm"
                             onClick={() => handleEditStudent(student)}
                             title="Sửa học viên"
@@ -604,8 +632,8 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
       </div>
 
       {/* Class Modal */}
-      <Modal isOpen={isClassModalOpen} onClose={loading || deleting ? () => {} : resetForms}>
-        <ModalHeader title={editingClassId ? 'Sửa thông tin lớp' : 'Tạo lớp học mới'} onClose={loading || deleting ? () => {} : resetForms} />
+      <Modal isOpen={isClassModalOpen} onClose={loading || deleting ? () => { } : resetForms}>
+        <ModalHeader title={editingClassId ? 'Sửa thông tin lớp' : 'Tạo lớp học mới'} onClose={loading || deleting ? () => { } : resetForms} />
         <ModalBody>
           {error && (
             <div className="bg-danger-bg border border-danger text-danger px-4 py-3 rounded-md text-sm mb-5 flex items-center gap-2">
@@ -614,28 +642,28 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
             </div>
           )}
           <form id="class-form" onSubmit={handleClassSubmit} style={{ display: 'grid', gap: '16px' }}>
-            <Input 
-              label="Tên lớp học *" 
-              required 
-              value={classForm.name} 
-              onChange={e => setClassForm({...classForm, name: e.target.value})} 
+            <Input
+              label="Tên lớp học *"
+              required
+              value={classForm.name}
+              onChange={e => setClassForm({ ...classForm, name: e.target.value })}
             />
 
-            <Input 
-              label="Học phí mặc định (VNĐ/tháng)" 
+            <Input
+              label="Học phí mặc định (VNĐ/tháng)"
               type="number"
               min={0}
               step={10000}
               placeholder="Ví dụ: 500000"
-              value={classForm.default_tuition_fee || ''} 
-              onChange={e => setClassForm({...classForm, default_tuition_fee: Number(e.target.value) || 0})}
+              value={classForm.default_tuition_fee || ''}
+              onChange={e => setClassForm({ ...classForm, default_tuition_fee: Number(e.target.value) || 0 })}
               helperText="Tự động áp dụng khi tạo học phí hàng loạt cho lớp này"
             />
 
-            <Select 
+            <Select
               label="Trạng thái"
-              value={classForm.status} 
-              onChange={e => setClassForm({...classForm, status: e.target.value})} 
+              value={classForm.status}
+              onChange={e => setClassForm({ ...classForm, status: e.target.value })}
               options={[
                 { value: 'active', label: 'Hoạt động' },
                 { value: 'inactive', label: 'Ngừng hoạt động' }
@@ -656,7 +684,7 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
               key="new-class-schedule"
               draftMode
               schedules={draftSchedules}
-              onSuccess={() => {}}
+              onSuccess={() => { }}
               onDraftAdd={(items) => {
                 setDraftSchedules(prev => {
                   const next = [...prev];
@@ -713,11 +741,11 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
       <Modal
         isOpen={isDeleteConfirmOpen && Boolean(editingClass)}
         maxWidth="460px"
-        onClose={deleting ? () => {} : () => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
+        onClose={deleting ? () => { } : () => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
       >
         <ModalHeader
           title="Xác nhận xóa lớp học"
-          onClose={deleting ? () => {} : () => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
+          onClose={deleting ? () => { } : () => { setIsDeleteConfirmOpen(false); setDeleteError(''); }}
         />
         <ModalBody>
           {deleteError && (
@@ -774,8 +802,8 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
       </Modal>
 
       {/* Student Modal */}
-      <Modal isOpen={isStudentModalOpen} onClose={loading ? () => {} : resetForms}>
-        <ModalHeader title={editingStudentId ? 'Sửa học viên' : 'Thêm học viên mới'} onClose={loading ? () => {} : resetForms} />
+      <Modal isOpen={isStudentModalOpen} onClose={loading ? () => { } : resetForms}>
+        <ModalHeader title={editingStudentId ? 'Sửa học viên' : 'Thêm học viên mới'} onClose={loading ? () => { } : resetForms} />
         <ModalBody>
           {error && (
             <div className="bg-danger-bg border border-danger text-danger px-4 py-3 rounded-md text-sm mb-5 flex items-center gap-2">
@@ -784,49 +812,49 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
             </div>
           )}
           <form id="student-form" onSubmit={handleStudentSubmit} style={{ display: 'grid', gap: '16px' }}>
-            <Input 
-              label="Tên học viên *" 
-              required 
-              value={studentForm.name} 
-              onChange={e => setStudentForm({...studentForm, name: e.target.value})} 
+            <Input
+              label="Tên học viên *"
+              required
+              value={studentForm.name}
+              onChange={e => setStudentForm({ ...studentForm, name: e.target.value })}
             />
-            <Input 
-              label="Ngày sinh *" 
+            <Input
+              label="Ngày sinh *"
               type="date"
-              required 
-              value={studentForm.dob} 
-              onChange={e => setStudentForm({...studentForm, dob: e.target.value})} 
+              required
+              value={studentForm.dob}
+              onChange={e => setStudentForm({ ...studentForm, dob: e.target.value })}
             />
-            <Input 
-              label="Số điện thoại" 
-              value={studentForm.phone} 
-              onChange={e => setStudentForm({...studentForm, phone: e.target.value})} 
+            <Input
+              label="Số điện thoại"
+              value={studentForm.phone}
+              onChange={e => setStudentForm({ ...studentForm, phone: e.target.value })}
             />
-            <Input 
-              label="Tên phụ huynh" 
-              value={studentForm.parent_name} 
-              onChange={e => setStudentForm({...studentForm, parent_name: e.target.value})} 
+            <Input
+              label="Tên phụ huynh"
+              value={studentForm.parent_name}
+              onChange={e => setStudentForm({ ...studentForm, parent_name: e.target.value })}
             />
-            <Input 
-              label="SĐT phụ huynh" 
-              value={studentForm.parent_phone} 
-              onChange={e => setStudentForm({...studentForm, parent_phone: e.target.value})} 
+            <Input
+              label="SĐT phụ huynh"
+              value={studentForm.parent_phone}
+              onChange={e => setStudentForm({ ...studentForm, parent_phone: e.target.value })}
             />
-            
-            <Select 
+
+            <Select
               label="Đai hiện tại"
-              value={studentForm.current_belt_id} 
-              onChange={e => setStudentForm({...studentForm, current_belt_id: e.target.value})} 
+              value={studentForm.current_belt_id}
+              onChange={e => setStudentForm({ ...studentForm, current_belt_id: e.target.value })}
               options={[
                 { value: '', label: '-- Chọn đai --' },
                 ...activeBelts.map((b: any) => ({ value: b.id, label: b.name }))
               ]}
             />
-            
-            <Select 
+
+            <Select
               label="Xếp vào lớp học"
-              value={studentForm.class_id} 
-              onChange={e => setStudentForm({...studentForm, class_id: e.target.value})} 
+              value={studentForm.class_id}
+              onChange={e => setStudentForm({ ...studentForm, class_id: e.target.value })}
               options={[
                 { value: '', label: '-- Chỉ ghi danh, chưa xếp lớp --' },
                 ...activeClassesForVenue.map((c: any) => ({ value: c.id, label: c.name }))
@@ -839,6 +867,26 @@ export default function VenueDetailsClient({ venueId }: { venueId: string }) {
           <Button type="submit" form="student-form" isLoading={loading} variant="primary">Lưu</Button>
         </ModalFooter>
       </Modal>
+
+      {showImport && (
+        <ImportModal
+          isOpen={showImport}
+          onClose={() => setShowImport(false)}
+          definition={VenueStudentsImportDef}
+          existingRecords={students}
+          onImport={async (validRows) => {
+            const rowsWithVenue = validRows.map((row) => ({ ...row, venue_name: venue.name }));
+            const result = await importStudentsBatchAction(rowsWithVenue);
+            if (result.success) {
+              handleSuccess();
+              queryClient.invalidateQueries({ queryKey: ['students', organizationId] });
+              queryClient.invalidateQueries({ queryKey: ['student_kpi_stats', organizationId] });
+              queryClient.invalidateQueries({ queryKey: ['venues', organizationId] });
+            }
+            return result;
+          }}
+        />
+      )}
     </div>
   );
 }

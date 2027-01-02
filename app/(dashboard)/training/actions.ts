@@ -11,7 +11,7 @@ export async function addVenueAction(data: { name: string; address?: string; sta
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
   const supabase = await createClient();
-  
+
   const insertPayload: any = {
     organization_id: context.organization.id,
     name: data.name,
@@ -54,7 +54,7 @@ export async function addVenueAction(data: { name: string; address?: string; sta
   }
 
   if (error) return { success: false, error: error.message };
-  
+
   revalidatePath('/training');
   return { success: true, venueId: newVenue?.id };
 }
@@ -64,7 +64,7 @@ export async function updateVenueAction(id: string, data: { name: string; addres
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
   const supabase = await createClient();
-  
+
   const updatePayload: any = { ...data };
 
   let { error } = await supabase.from('venues')
@@ -91,7 +91,7 @@ export async function updateVenueAction(id: string, data: { name: string; addres
   }
 
   if (error) return { success: false, error: error.message };
-  
+
   revalidatePath('/training');
   return { success: true };
 }
@@ -108,9 +108,9 @@ export async function updateVenueImagePositionAction(id: string, position: strin
 
   if (error) {
     if (error.message.includes('image_position')) {
-      return { 
-        success: false, 
-        error: "Cột 'image_position' chưa có trong database. Vui lòng chạy lệnh SQL migration 034 trong Supabase SQL Editor." 
+      return {
+        success: false,
+        error: "Cột 'image_position' chưa có trong database. Vui lòng chạy lệnh SQL migration 034 trong Supabase SQL Editor."
       };
     }
     return { success: false, error: error.message };
@@ -122,7 +122,7 @@ export async function updateVenueImagePositionAction(id: string, position: strin
 export async function uploadVenueImageAction(venueId: string, formData: FormData) {
   const context = await getCurrentOrganizationContext();
   if (!context || !context.organization || !context.membership) return { success: false, error: 'Access Denied' };
-  
+
   if (context.membership.role !== 'owner' && context.membership.role !== 'admin') {
     return { success: false, error: 'Permission Denied' };
   }
@@ -157,7 +157,7 @@ export async function uploadVenueImageAction(venueId: string, formData: FormData
   if (uploadError) {
     console.error('Upload venue image error:', uploadError);
     return { success: false, error: 'Không thể tải ảnh địa điểm lên.' };
-  } 
+  }
 
   const { data: publicUrlData } = supabase.storage
     .from('avatars')
@@ -185,7 +185,7 @@ export async function importVenuesBatchAction(venues: any[]) {
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
   const supabase = await createClient();
-  
+
   const { data, error } = await supabase.rpc('import_venues_batch', {
     p_org_id: context.organization.id,
     p_venues: venues,
@@ -198,6 +198,8 @@ export async function importVenuesBatchAction(venues: any[]) {
 
   if (data && data.success) {
     revalidatePath('/training');
+    revalidatePath('/students');
+    revalidatePath('/dashboard');
     return { success: true, count: data.count };
   }
 
@@ -251,7 +253,7 @@ export async function addClassAction(data: {
 
   const supabase = await createClient();
   const orgId = context.organization.id;
-  
+
   const { data: venue, error: venueError } = await supabase
     .from('venues')
     .select('id')
@@ -357,12 +359,12 @@ export async function updateClassAction(id: string, data: { name: string; venue_
       .eq('organization_id', orgId)
       .eq('status', 'active')
       .limit(1);
-      
+
     if (!activeSchedules || activeSchedules.length === 0) {
       return { success: false, error: 'Lớp đang hoạt động cần có ít nhất một lịch học.' };
     }
   }
-  
+
   const { data: venue, error: venueError } = await supabase
     .from('venues')
     .select('id')
@@ -463,7 +465,7 @@ export async function addStudentAction(data: { name: string; phone?: string; par
 
   const supabase = await createClient();
   const orgId = context.organization.id;
-  
+
   const { data: venue, error: venueError } = await supabase
     .from('venues')
     .select('id')
@@ -482,7 +484,7 @@ export async function addStudentAction(data: { name: string; phone?: string; par
       .eq('id', data.class_id)
       .eq('organization_id', orgId)
       .single();
-    
+
     if (classError || !classData) {
       return { success: false, error: 'Lớp không tồn tại hoặc không thuộc tổ chức hiện tại.' };
     }
@@ -507,7 +509,7 @@ export async function addStudentAction(data: { name: string; phone?: string; par
   }).select().single();
 
   if (error) return { success: false, error: error.message };
-  
+
   if (data.class_id && newStudent) {
     await supabase.from('class_students').insert({
       organization_id: orgId,
@@ -516,19 +518,19 @@ export async function addStudentAction(data: { name: string; phone?: string; par
       status: 'active'
     });
   }
-  
+
   revalidatePath('/training');
   return { success: true };
 }
 
 export async function updateStudentAction(
-  id: string, 
-  data: { 
-    name: string; 
-    phone?: string; 
-    parent_name?: string; 
-    parent_phone?: string; 
-    dob: string; 
+  id: string,
+  data: {
+    name: string;
+    phone?: string;
+    parent_name?: string;
+    parent_phone?: string;
+    dob: string;
     status?: string;
     current_belt_id?: string | null;
     venue_id: string;
@@ -545,7 +547,7 @@ export async function updateStudentAction(
   delete (safeData as any).organization_id;
   delete (safeData as any).id;
   safeData.name = safeData.name.trim();
-  
+
   const { error } = await supabase.from('students')
     .update(safeData)
     .eq('id', id)
@@ -561,7 +563,7 @@ export async function updateStudentAction(
         .eq('id', newClassId)
         .eq('organization_id', orgId)
         .single();
-      
+
       if (classError || !classData) {
         return { success: false, error: 'Lớp không tồn tại hoặc không thuộc tổ chức hiện tại.' };
       }
@@ -590,7 +592,7 @@ export async function updateStudentAction(
         .eq('student_id', id)
         .eq('status', 'active')
         .eq('organization_id', orgId);
-      
+
       if (newClassId) {
         await supabase
           .from('class_students')
@@ -603,7 +605,7 @@ export async function updateStudentAction(
       }
     }
   }
-  
+
   revalidatePath('/training');
   return { success: true };
 }
@@ -613,14 +615,14 @@ export async function deleteStudentAction(id: string) {
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
   const supabase = await createClient();
-  
+
   const { error } = await supabase.from('students')
     .delete()
     .eq('id', id)
     .eq('organization_id', context.organization.id);
 
   if (error) return { success: false, error: error.message };
-  
+
   revalidatePath('/training');
   return { success: true };
 }
@@ -630,7 +632,7 @@ export async function unenrollStudentAction(studentId: string, classId: string) 
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
   const supabase = await createClient();
-  
+
   const { error } = await supabase.from('class_students')
     .update({ status: 'dropped' })
     .eq('student_id', studentId)
@@ -638,7 +640,7 @@ export async function unenrollStudentAction(studentId: string, classId: string) 
     .eq('organization_id', context.organization.id);
 
   if (error) return { success: false, error: error.message };
-  
+
   revalidatePath('/training');
   return { success: true };
 }
@@ -648,7 +650,7 @@ export async function importStudentsBatchAction(students: any[]) {
   if (!context || !context.organization) return { success: false, error: 'Access Denied' };
 
   const supabase = await createClient();
-  
+
   const { data, error } = await supabase.rpc('import_students_batch', {
     p_org_id: context.organization.id,
     p_students: students,
@@ -661,6 +663,8 @@ export async function importStudentsBatchAction(students: any[]) {
 
   if (data && data.success) {
     revalidatePath('/training');
+    revalidatePath('/students');
+    revalidatePath('/dashboard');
     return { success: true, count: data.count };
   }
 

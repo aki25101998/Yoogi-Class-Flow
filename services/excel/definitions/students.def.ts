@@ -78,6 +78,11 @@ export const StudentsImportDef: ImportDefinition = {
   ]
 };
 
+export const VenueStudentsImportDef: ImportDefinition = {
+  ...StudentsImportDef,
+  fields: StudentsImportDef.fields.filter((field) => field.key !== 'venue_name'),
+};
+
 export const StudentsExportDef: ExportDefinition = {
   sheetName: 'Danh_Sach_Hoc_Vien',
   filenamePrefix: 'Hoc_Vien',
