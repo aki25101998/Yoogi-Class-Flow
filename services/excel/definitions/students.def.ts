@@ -54,12 +54,6 @@ export const StudentsImportDef: ImportDefinition = {
       aliases: ['SĐT', 'Điện thoại', 'Phone', 'Phone Number']
     },
     {
-      key: 'parent_name',
-      label: 'Tên phụ huynh',
-      type: 'string',
-      aliases: ['Phụ huynh']
-    },
-    {
       key: 'parent_phone',
       label: 'SĐT phụ huynh',
       type: 'phone',
@@ -88,7 +82,6 @@ export const StudentsExportDef: ExportDefinition = {
     { key: 'dob', label: 'Ngày sinh' },
     { key: 'belt_name', label: 'Cấp đai', format: (_v, row) => row?.organization_belts?.name || row?.belt_name || '' },
     { key: 'phone', label: 'Số điện thoại' },
-    { key: 'parent_name', label: 'Tên phụ huynh' },
     { key: 'parent_phone', label: 'SĐT phụ huynh' },
     { key: 'status', label: 'Trạng thái', format: (v) => v === 'active' ? 'Đang học' : 'Đã nghỉ' },
     { key: 'created_at', label: 'Ngày tạo', format: (v) => v ? new Date(v).toLocaleDateString('vi-VN') : '' }

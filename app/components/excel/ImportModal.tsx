@@ -116,12 +116,8 @@ export function ImportModal({ isOpen, onClose, definition, onImport, existingRec
   };
 
   const downloadTemplate = () => {
-    const wsData: Record<string, string>[] = [{}];
-    definition.fields.forEach(f => {
-      wsData[0][f.label + (f.required ? ' *' : '')] = f.enumValues ? f.enumValues.join(', ') : '';
-    });
-    
-    const ws = XLSX.utils.json_to_sheet(wsData);
+    const headers = definition.fields.map(f => f.label + (f.required ? ' *' : ''));
+    const ws = XLSX.utils.aoa_to_sheet([headers]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, definition.templateSheetName);
     
